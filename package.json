@@ -1,14 +1,14 @@
 {
   "name": "w-serv-orm",
-  "version": "1.1.65",
+  "version": "1.1.66",
   "main": "dist/w-serv-orm.umd.js",
   "dependencies": {
     "json5": "^2.2.3",
-    "w-data-collector": "^1.0.88",
-    "wsemi": "^1.9.85"
+    "w-data-collector": "^1.0.89",
+    "wsemi": "^1.9.86"
   },
   "devDependencies": {
-    "w-orm-lowdb": "^1.0.87",
+    "w-orm-lowdb": "^1.0.88",
     "w-package-tools": "^1.1.32"
   },
   "scripts": {
