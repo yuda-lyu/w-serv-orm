@@ -1,15 +1,15 @@
 {
   "name": "w-serv-orm",
-  "version": "1.1.67",
+  "version": "1.1.68",
   "main": "dist/w-serv-orm.umd.js",
   "dependencies": {
     "json5": "^2.2.3",
-    "w-data-collector": "^1.0.90",
-    "wsemi": "^1.9.87"
+    "w-data-collector": "^1.0.91",
+    "wsemi": "^1.9.89"
   },
   "devDependencies": {
-    "w-orm-lowdb": "^1.0.89",
-    "w-package-tools": "^1.1.32"
+    "w-orm-lowdb": "^1.0.90",
+    "w-package-tools": "^1.1.33"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
