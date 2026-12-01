@@ -40,12 +40,28 @@
   - `reordered` 為布林而非 id 陣列: 避免 `if (r.reordered)` 對空陣列恆真之誤用.
   - 契約嚴格驗證(未知鍵、空 fields): 使用端之契約為新寫,拼錯之代價高於額外之約束.
 - 盤點指令(皆應為 0 命中): Grep `^\s*import\s|\bimport\s*\(|\brequire\s*\(` 於 `src/baseline.mjs`(註解行除外,以測試 S01 為準);Grep `\?\.[A-Za-z_$\[(]|\?\?|\*\*` 於 `src/baseline.mjs` 去註解後(測試 S02).
-- 測試: `test/unit-baseline.test.mjs` D01-D15 與 D08b(摘要)、K01-K07(契約)、P01-P09 與 P06b(主鍵、排序、scope、精確名次)、F01-F04(格式)、C01-C14(比對,含 V2/V8/V9/V10 之純函數部分)、H01-H03(pickWriteRow、getRejectKey)、S01-S03(零依賴靜態檢查與 `vm` 同構).
+- 測試: `test/unit-baseline.test.mjs` D01-D15 與 D08b(摘要)、K01-K07(契約)、P01-P09 與 P06b(主鍵、排序、scope、精確名次)、F01-F04(格式)、C01-C14(比對,含 V2/V8/V9/V10 之純函數部分)、H01-H03(pickWriteRow、getRejectKey)、**V00-V08(`isPlainObj` 凍結之收拒向量,2026-12-01 第 798 項新增,見下表)**、S01-S03(零依賴靜態檢查與 `vm` 同構).
+- **凍結之收拒向量**(`isPlainObj` 之行為案,`test/unit-baseline.test.mjs` V00-V08;每案同時釘欄位值〔頂層與巢狀〕與契約兩處呼叫點;「收」釘固定之 h1,「拒」釘固定之拋錯訊息或原錯誤物件;與 wsemi 版語意不同者另標):
+
+  | 案 | 輸入類 | 現行處置(凍結) | wsemi 版 |
+  |---|---|---|---|
+  | V00 | 前提 | 三個凍結摘要 `h1:14df791c70bb26`(`{ b: [1, 'x'], a: 7 }`)、`h1:17474158a25961`(`[` 該物件 `]`)、`h1:1514c52a27bc87`(契約 `{ pk: 'id', fields: ['v'] }` 對列 `{ id: 'x', v: 1 }`)相異且與一般物件現算值一致 | — |
+  | V01 | 原型為無原型物件者、無原型物件、透明 Proxy、`getPrototypeOf` 陷阱回無原型物件之 Proxy、他 realm 之一般物件與原型為無原型物件者 | **收**,摘要同一般物件;原型上之鍵不入摘要 | 原型為無原型物件者與陷阱回無原型物件之 Proxy 為拒 |
+  | V02 | 自有 `Symbol.toStringTag` 偽稱 Map、Array、Foo 之一般物件 | **拒**,訊息 `unsupported value of field[v]: [object <偽稱>]`;偽稱 Date 者落入 `invalid Date` 之拒收;偽稱 Object 之類別實例仍因原型鏈過長而拒;偽標籤契約拒為 `invalid contract: need an object` | 收 |
+  | V03 | `arguments` | **拒**,`[object Arguments]`;契約拒為 `need an object` | 收 |
+  | V04 | 模組命名空間物件 | **拒**,`[object Module]`;契約拒為 `need an object` | 收 |
+  | V05 | 原型鏈過長(無原型物件之原型再套一層、`Object.prototype` 之後再套一層、他 realm 之類別實例、陷阱回再套一層者) | **拒**,`[object Object]`;邊界: 深度 2 收(V01)而深度 3 拒 | 同拒 |
+  | V06 | 標籤 getter 拋錯 | **原錯誤物件原樣拋出**,不包成拒收訊息(欄位值頂層、巢狀、契約、`digestRow`) | 收 |
+  | V07 | `getPrototypeOf` 陷阱拋錯之 Proxy、已撤銷之 Proxy | 陷阱之錯誤原樣拋出;已撤銷者為引擎之 `TypeError`(欄位值於陣列判定、契約於標籤判定即拋),皆不包成拒收訊息 | 回 false(不拋) |
+  | V08 | 契約為原型為無原型物件者、無原型物件、透明 Proxy、陷阱回無原型物件之 Proxy、他 realm 物件 | `checkContract` 回 true,`digestRow`、`buildBaseline` 與一般契約同(`h1:1514c52a27bc87`) | 同上第 V01 列之差異 |
+
+  - 判讀: V 組為現行行為之指紋(**刻意之凍結**,非規格新增之需求);任一案轉紅表示 `isPlainObj` 或其兩處呼叫點(`checkContract`、`canon`)之收拒變了,即 h1 之收拒變了,依凍結須開 h2,不得改測試期望遷就.
+  - 變異證據(2026-12-01 sv798;鏡像根、不改 `src/`;腳本 `tmp/sv798/mutate.mjs` 為一次性,結案即清,摘要列報告): 13 項變異(換 wsemi 版、去標籤判定、原型條件三種改法、判定與標籤與原型各加 try/catch 吞錯、另收 Arguments、另收模組命名空間、偽標籤放行、只改 `checkContract` 呼叫處、只改 `canon` 呼叫處)皆使 V 組至少 1 案轉紅;換 wsemi 版者 V01-V04、V06-V08 共 7 案轉紅(改前之測試僅 S01、S03 轉紅).
 - 已知限制:
   - cyrb53 為 53 位元非密碼學雜湊,用於一致性比對,非安全邊界;碰撞機率約 2^-53/列.
   - 走訪上限(深度 100、單一欄位值節點 10 萬)為保護,合法資料遠低於此.
   - 同構之「瀏覽器打包後」僅以 `vm` 乾淨全域模擬(無實際打包器);各使用端依規格 V10 以實際傳輸路徑驗證.
-  - `isPlainObj` 對上列 7 類輸入之收拒未由 `unit-baseline` 之行為案釘住(2026-12-01 so789 鏡像實驗: 換成 wsemi 版時只有 S01、S03 轉紅);換用之守門目前只靠零依賴之靜態與 `vm` 檢查.
+  - `isPlainObj` 對上列 7 類輸入之收拒已由 `unit-baseline` 之 V00-V08〈凍結之收拒向量〉以行為案釘住(2026-12-01 第 798 項 sv798;原 so789 鏡像實驗: 換成 wsemi 版時只有 S01、S03 轉紅).V 組只釘現行行為、不改 `src/`;改動判定之任何變更(換成 wsemi 版、改條件、對標籤或原型判定加 try/catch 吞錯、去掉標籤判定或原型條件)皆轉紅,代價為須開 h2(見「h1 凍結」).
 
 ## R-LOCK-01 每實例共用表鎖 withTabLocks
 

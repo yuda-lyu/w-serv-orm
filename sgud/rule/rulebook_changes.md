@@ -66,6 +66,8 @@
 
 - 2026-12-01 第 789 項(so789,未提交、未發布; `package.json` 版本與 `script.txt` 未動): `dependencies` 之 `wsemi` 升為 `^1.9.91`(Verdaccio;lock 同步).**產品行為 0 改動**(只於 `src/baseline.mjs`、`src/getMapOrm.mjs` 之 `isPlainObj` 既有註解行尾補「不改用 wsemi 之 `isPlainObj`」之理由,行數不變).1.9.90 → 1.9.91 之核對: 本套件與共用頂層 wsemi 之 w-data-collector、w-orm-lowdb、w-package-tools 被載入之檔共用到 88 個 wsemi 檔,其中有程式改動者只有 `_fsLink.mjs`,被載入者(`fsIsFileCore`、`fsIsFolderCore`)只用其未改之 `rePipe`、`lstatOrFalse`、`isRedirectDir`;寫入類函數之路徑拒收、原子寫入家族、`getOptReader` 之改讀法皆未被本套件使用.兩處 `isPlainObj` 不換之理由見 R-BASELINE-01 規則 1 與 R-OBJ-01 規則 6 ④.
 
+- 2026-12-01 第 798 項①(sv798,未提交、未發布; `package.json` 版本與 `script.txt` 未動): **只增測試與文件,`src/` 0 改動、h1 與匯出不變**.`test/unit-baseline.test.mjs` 新增 V00-V08(9 案)釘住 `isPlainObj` 之凍結收拒向量(欄位值與契約兩處呼叫點;7 類與 wsemi 語意不同之輸入),補 so789 所列之缺口;R-BASELINE-01 補〈凍結之收拒向量〉表並改寫已知限制.測試內新增一行 `import * as nsMod from '../src/safeKeys.mjs'`(取模組命名空間物件為輸入).
+
 ## 其他已知限制
 
 - insert(含 mix 之 add 與 recover)為主鍵已存在即略過之冪等新增,回傳之 id 含被略過者.

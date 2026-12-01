@@ -2,6 +2,7 @@ import fs from 'fs'
 import vm from 'vm'
 import assert from 'assert'
 import { fileURLToPath } from 'url'
+import * as nsMod from '../src/safeKeys.mjs'
 import { BASELINE_VERSION, BASELINE_REJECT, cyrb53, checkContract, digestRow, buildBaseline, isBaselineValid, compareBaseline, pickWriteRow, getRejectKey } from '../src/baseline.mjs'
 
 
@@ -662,6 +663,194 @@ describe('baseline 輔助: pickWriteRow(存檔白名單, V5)與getRejectKey', fu
         assert.strict.equal(getRejectKey(e2), null)
         for (let v of [null, undefined, 5, {}, [], () => 1]) {
             assert.strict.equal(getRejectKey(v), null)
+        }
+    })
+
+})
+
+
+describe('baseline isPlainObj 之凍結收拒向量(R-BASELINE-01 規則1; 欄位值與契約之收拒屬h1凍結之一部, 改動即須開h2)', function() {
+
+    //檔內自寫之isPlainObj決定canon對欄位值(頂層與巢狀)之收拒與checkContract對契約之收拒; 不得換成wsemi之isPlainObj(零依賴, 且兩者語意不同)
+    //本組釘住與wsemi語意不同之7類輸入(偽Symbol.toStringTag、arguments、模組命名空間、原型為無原型物件者、拋錯之標籤getter、Proxy之陷阱與撤銷)之現行收拒:
+    //  收者: 固定之輸入 → 固定之h1; 拒者: 固定之拋錯訊息或原錯誤物件(不包成他種訊息)
+    //任何改動判定(換成wsemi版、改條件、加try/catch吞錯、去掉標籤判定、改為只認Object.prototype等)皆使本組轉紅
+    //斷言之實際值可能為已撤銷之Proxy等讀取即拋錯者, 一律assert.ok加固定訊息, 不內插該值(role-coder-for-test §6.3)
+
+    let BODY_H1 = 'h1:14df791c70bb26' //{ b: [1, 'x'], a: 7 }作為欄位v之凍結摘要
+    let NESTED_H1 = 'h1:17474158a25961' //[BODY]作為欄位v之凍結摘要
+    let CROW_H1 = 'h1:1514c52a27bc87' //契約{ pk: 'id', fields: ['v'] }對列{ id: 'x', v: 1 }之凍結摘要
+    let CTR = { pk: 'id', fields: ['v'] }
+    let ROW = { id: 'x', v: 1 }
+
+    //以指定原型建立內容為BODY之物件(只有自有鍵 a、b)
+    let mk = (proto) => Object.assign(Object.create(proto), { b: [1, 'x'], a: 7 })
+    let mkCtr = (proto) => Object.assign(Object.create(proto), { pk: 'id', fields: ['v'] })
+
+    //被拋出之錯誤須即為原錯誤物件, 且未被包成本檔之拒收訊息
+    let assertRaw = (e, errExpected, label) => {
+        if (errExpected) {
+            assert.ok(e === errExpected, `${label}: 須原樣拋出原錯誤物件`)
+        }
+        assert.ok(!/unsupported value|invalid contract/.test(e.message), `${label}: 不得包成拒收訊息`)
+    }
+
+    //前提檢查: 各輸入之摘要基準彼此相異, 使「收/拒」與「h1取值」皆可觀察(role-coder-for-test §6.2)
+    it('V00 前提: 三個凍結摘要彼此相異且與一般物件之現算值一致(基準非常數)', function() {
+        assert.strict.equal(dg({ b: [1, 'x'], a: 7 }), BODY_H1)
+        assert.strict.equal(dg([{ b: [1, 'x'], a: 7 }]), NESTED_H1)
+        assert.strict.equal(digestRow(ROW, CTR), CROW_H1)
+        assert.strict.equal(new Set([BODY_H1, NESTED_H1, CROW_H1]).size, 3)
+    })
+
+    it('V01 收(摘要凍結): 原型為無原型物件者、無原型物件、透明Proxy、getPrototypeOf陷阱回無原型物件之Proxy、他realm之一般物件與原型為無原型物件者 → 同一摘要; 原型上之鍵不入摘要', function() {
+        let inheritedKeys = Object.assign(Object.create(null), { inh: 1, a: 99 })
+        let other = vm.runInNewContext('({ b: [1, "x"], a: 7 })')
+        let otherNp2 = vm.runInNewContext('Object.assign(Object.create(Object.create(null)), { b: [1, "x"], a: 7 })')
+        let vs = {
+            np2: mk(Object.create(null)), //原型為無原型物件者: wsemi拒, 本檔收
+            np1: mk(null),
+            plain: mk(Object.prototype),
+            inheritedKeysProto: mk(inheritedKeys), //只讀自有鍵: 原型上之 inh、a(99)不入摘要
+            proxyTransparent: new Proxy(mk(Object.prototype), {}),
+            proxyProtoNp: new Proxy(mk(Object.prototype), {
+                getPrototypeOf() {
+                    return Object.create(null)
+                }
+            }), //陷阱回傳無原型物件: wsemi拒, 本檔收(原型之原型為null)
+            other,
+            otherNp2,
+        }
+        for (let [name, v] of Object.entries(vs)) {
+            assert.strict.equal(dg(v), BODY_H1, `${name} 頂層`)
+            assert.strict.equal(dg([v]), NESTED_H1, `${name} 巢狀(陣列內)`)
+            assert.strict.equal(dg({ z: v }), dg({ z: { b: [1, 'x'], a: 7 } }), `${name} 巢狀(物件內)`)
+        }
+        //端到端: buildBaseline 對列內欄位值之結果同一般物件
+        let blPlain = JSON.stringify(buildBaseline([{ id: 'x', v: { b: [1, 'x'], a: 7 } }], CTR))
+        assert.strict.equal(JSON.stringify(buildBaseline([{ id: 'x', v: vs.np2 }], CTR)), blPlain)
+        assert.strict.equal(blPlain, `[["x","${BODY_H1}"]]`)
+    })
+
+    it('V02 拒(wsemi收): 偽Symbol.toStringTag稱他種類之一般物件 → 依其偽稱之標籤拒收(固定訊息); 偽稱Date者落入無效Date之拒收', function() {
+        let fake = (tag) => Object.assign(mk(Object.prototype), { [Symbol.toStringTag]: tag })
+        assert.strict.equal(getThrow(() => dg(fake('Map'))).message, 'unsupported value of field[v]: [object Map]')
+        assert.strict.equal(getThrow(() => dg(fake('Array'))).message, 'unsupported value of field[v]: [object Array]')
+        assert.strict.equal(getThrow(() => dg(fake('Date'))).message, 'unsupported value of field[v]: invalid Date')
+        assert.strict.equal(getThrow(() => dg(fake('Foo'))).message, 'unsupported value of field[v]: [object Foo]')
+        assert.strict.equal(getThrow(() => dg([fake('Map')])).message, 'unsupported value of field[v]: [object Map]', '巢狀')
+        assert.strict.equal(getThrow(() => dg({ z: fake('Map') })).message, 'unsupported value of field[v]: [object Map]', '巢狀')
+        //偽稱Object於類別實例: 標籤雖為Object, 原型鏈過長仍拒(原型條件獨立把關)
+        class P {
+            constructor() {
+                this.a = 1
+            }
+        }
+        let p = new P()
+        p[Symbol.toStringTag] = 'Object'
+        assert.strict.equal(getThrow(() => dg(p)).message, 'unsupported value of field[v]: [object Object]')
+        //契約: 同樣依偽標籤拒收(收則會落入 unsupported key)
+        assert.throws(() => checkContract(Object.assign(mkCtr(Object.prototype), { [Symbol.toStringTag]: 'Map' })), /^Error: invalid contract: need an object$/)
+    })
+
+    it('V03 拒(wsemi收): arguments 物件(欄位值與契約)', function() {
+        let args = (function() {
+            return arguments
+        })(1, 2)
+        assert.strict.equal(Object.prototype.toString.call(args), '[object Arguments]')
+        assert.strict.equal(getThrow(() => dg(args)).message, 'unsupported value of field[v]: [object Arguments]')
+        assert.strict.equal(getThrow(() => dg([args])).message, 'unsupported value of field[v]: [object Arguments]', '巢狀')
+        assert.strict.equal(getThrow(() => dg({ z: args })).message, 'unsupported value of field[v]: [object Arguments]', '巢狀')
+        assert.throws(() => checkContract(args), /^Error: invalid contract: need an object$/)
+    })
+
+    it('V04 拒(wsemi收): 模組命名空間物件(欄位值與契約)', function() {
+        assert.strict.equal(Object.prototype.toString.call(nsMod), '[object Module]')
+        assert.strict.equal(getThrow(() => dg(nsMod)).message, 'unsupported value of field[v]: [object Module]')
+        assert.strict.equal(getThrow(() => dg([nsMod])).message, 'unsupported value of field[v]: [object Module]', '巢狀')
+        assert.strict.equal(getThrow(() => dg({ z: nsMod })).message, 'unsupported value of field[v]: [object Module]', '巢狀')
+        assert.throws(() => checkContract(nsMod), /^Error: invalid contract: need an object$/)
+    })
+
+    it('V05 拒: 原型鏈過長(原型之原型非null)——無原型物件之原型再套一層者、Object.prototype 之後再套一層者、他realm之類別實例; 邊界: 深度2收(V01)而深度3拒', function() {
+        let np3 = mk(Object.create(Object.create(null)))
+        let opp = mk(Object.create(Object.create(Object.prototype)))
+        let otherClass = vm.runInNewContext('class P { constructor() { this.b = [1, "x"]; this.a = 7 } }; new P()')
+        for (let [name, v] of Object.entries({ np3, opp, otherClass })) {
+            assert.strict.equal(getThrow(() => dg(v)).message, 'unsupported value of field[v]: [object Object]', `${name} 頂層`)
+            assert.strict.equal(getThrow(() => dg([v])).message, 'unsupported value of field[v]: [object Object]', `${name} 巢狀`)
+        }
+        //getPrototypeOf陷阱回傳再套一層者
+        let proxyProtoNp2 = new Proxy(mk(Object.prototype), {
+            getPrototypeOf() {
+                return Object.create(Object.create(null))
+            }
+        })
+        assert.strict.equal(getThrow(() => dg(proxyProtoNp2)).message, 'unsupported value of field[v]: [object Object]')
+        //契約: 同樣拒收
+        for (let proto of [Object.create(Object.create(null)), Object.create(Object.prototype)]) {
+            assert.throws(() => checkContract(mkCtr(Object.create(proto))), /^Error: invalid contract: need an object$/)
+        }
+    })
+
+    it('V06 拋原錯(wsemi回收或拒而不拋): 標籤getter拋錯 → 原錯誤物件原樣拋出, 不包成拒收訊息(欄位值頂層與巢狀、契約)', function() {
+        let boom = new Error('tag getter boom')
+        let mkThrower = (base) => Object.defineProperty(base, Symbol.toStringTag, {
+            get() {
+                throw boom
+            },
+        })
+        let v = mkThrower(mk(Object.prototype))
+        assertRaw(getThrow(() => dg(v)), boom, '欄位值頂層')
+        assertRaw(getThrow(() => dg([v])), boom, '欄位值巢狀(陣列內)')
+        assertRaw(getThrow(() => dg({ z: v })), boom, '欄位值巢狀(物件內)')
+        assertRaw(getThrow(() => checkContract(mkThrower(mkCtr(Object.prototype)))), boom, '契約')
+        assertRaw(getThrow(() => digestRow(ROW, mkThrower(mkCtr(Object.prototype)))), boom, 'digestRow契約')
+    })
+
+    it('V07 拋原錯(wsemi回false): Proxy之getPrototypeOf陷阱拋錯與已撤銷之Proxy → 原錯誤(或引擎之TypeError)拋出, 不包成拒收訊息', function() {
+        let boom = new Error('trap boom')
+        let trap = (base) => new Proxy(base, {
+            getPrototypeOf() {
+                throw boom
+            }
+        })
+        assertRaw(getThrow(() => dg(trap(mk(Object.prototype)))), boom, '陷阱欄位值頂層')
+        assertRaw(getThrow(() => dg([trap(mk(Object.prototype))])), boom, '陷阱欄位值巢狀')
+        assertRaw(getThrow(() => checkContract(trap(mkCtr(Object.prototype)))), boom, '陷阱契約')
+        //已撤銷: 欄位值於陣列判定即拋, 契約於標籤判定即拋; 兩者皆為引擎之TypeError(訊息為引擎文字, 只斷言型別與未被包裝)
+        let r1 = Proxy.revocable(mk(Object.prototype), {})
+        r1.revoke()
+        let e1 = getThrow(() => dg(r1.proxy))
+        assert.ok(e1 instanceof TypeError, '已撤銷之Proxy(欄位值頂層)須拋TypeError')
+        assertRaw(e1, null, '已撤銷欄位值頂層')
+        let e2 = getThrow(() => dg([r1.proxy]))
+        assert.ok(e2 instanceof TypeError, '已撤銷之Proxy(欄位值巢狀)須拋TypeError')
+        assertRaw(e2, null, '已撤銷欄位值巢狀')
+        let r2 = Proxy.revocable(mkCtr(Object.prototype), {})
+        r2.revoke()
+        let e3 = getThrow(() => checkContract(r2.proxy))
+        assert.ok(e3 instanceof TypeError, '已撤銷之Proxy(契約)須拋TypeError')
+        assertRaw(e3, null, '已撤銷契約')
+    })
+
+    it('V08 收(契約): 原型為無原型物件者、透明Proxy、getPrototypeOf陷阱回無原型物件之Proxy 為合法契約 → checkContract回true且列摘要同一般契約(凍結)', function() {
+        let cs = {
+            np2: mkCtr(Object.create(null)),
+            np1: mkCtr(null),
+            proxyTransparent: new Proxy(mkCtr(Object.prototype), {}),
+            proxyProtoNp: new Proxy(mkCtr(Object.prototype), {
+                getPrototypeOf() {
+                    return Object.create(null)
+                }
+            }),
+            other: vm.runInNewContext('({ pk: "id", fields: ["v"] })'),
+            otherNp2: vm.runInNewContext('Object.assign(Object.create(Object.create(null)), { pk: "id", fields: ["v"] })'),
+        }
+        for (let [name, c] of Object.entries(cs)) {
+            assert.strict.equal(checkContract(c), true, `${name} checkContract`)
+            assert.strict.equal(digestRow(ROW, c), CROW_H1, `${name} digestRow`)
+            assert.strict.equal(JSON.stringify(buildBaseline([ROW], c)), `[["x","${CROW_H1}"]]`, `${name} buildBaseline`)
         }
     })
 
