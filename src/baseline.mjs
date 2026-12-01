@@ -41,7 +41,7 @@ function tagOf(v) {
 
 
 function isPlainObj(v) {
-    //純物件: 標籤為Object, 原型為null或其原型之原型為null(本realm或他realm之Object.prototype); 類別實例之原型鏈較長, 不算
+    //純物件: 標籤為Object, 原型為null或其原型之原型為null(本realm或他realm之Object.prototype); 類別實例之原型鏈較長, 不算; 不改用wsemi之isPlainObj(1.9.91起有): 本檔零依賴(R-BASELINE-01規則1), 且兩者之收拒不同(偽標籤、arguments、模組命名空間、原型為無原型物件者), 換用即改變h1之收拒
     if (v === null || typeof v !== 'object' || tagOf(v) !== '[object Object]') {
         return false
     }

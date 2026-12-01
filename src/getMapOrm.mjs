@@ -236,7 +236,7 @@ function isRealmObjectProto(p) {
 function isPlainObj(v) {
     //純物件(R-INPUT-01 規則3、R-OBJ-01 規則6): 無Proxy與Symbol.toStringTag(原型鏈上皆不得有, 見isCleanChain)、isobj為真,
     //且原型為null、本realm之Object.prototype,或某realm之Object.prototype(isRealmObjectProto, 故跨realm(vm)之物件通過)
-    //類別實例、Object.create(proto)、原型為null原型之一般物件、宣稱Symbol.toStringTag之Map或包裝物件, 其自有可列舉鍵可能為空而被複製成{}, 令條件消失, 故不算
+    //類別實例、Object.create(proto)、原型為null原型之一般物件、宣稱Symbol.toStringTag之Map或包裝物件, 其自有可列舉鍵可能為空而被複製成{}, 令條件消失, 故不算; 不改用wsemi之isPlainObj(1.9.91起有): 其收Proxy包裝、自有Symbol.toStringTag、arguments、模組命名空間與偽原型(無原型而自有constructor為Object), 寬於本判準(R-OBJ-01規則6之fail-closed)
     if (typeof v !== 'object' || v === null || !isCleanChain(v) || !isobj(v)) {
         return false
     }

@@ -64,6 +64,8 @@
 
 - 2026-11-20 第 569 項下游配合(osv568b,未提交、未發布; `package.json` 版本與 `script.txt` 未動): `devDependencies` 之 `w-orm-lowdb` 升為 `^1.0.73`(後端主鍵只認自有可列舉之資料屬性,繼承或自有不可列舉者視為未帶而補新主鍵).**產品碼 0 改動**,只改測試期望與文件.升版後全套修前 1 案紅(`api-objcopy` A27 之直呼 reject 對照塊: 後端對繼承數字 id 不再 reject),已把「繼承數字 id」「繼承字串 id」放回以直呼為預言機並移除該對照塊,見 R-OBJ-01 規則 7 之第 569 項之註.
 
+- 2026-12-01 第 789 項(so789,未提交、未發布; `package.json` 版本與 `script.txt` 未動): `dependencies` 之 `wsemi` 升為 `^1.9.91`(Verdaccio;lock 同步).**產品行為 0 改動**(只於 `src/baseline.mjs`、`src/getMapOrm.mjs` 之 `isPlainObj` 既有註解行尾補「不改用 wsemi 之 `isPlainObj`」之理由,行數不變).1.9.90 → 1.9.91 之核對: 本套件與共用頂層 wsemi 之 w-data-collector、w-orm-lowdb、w-package-tools 被載入之檔共用到 88 個 wsemi 檔,其中有程式改動者只有 `_fsLink.mjs`,被載入者(`fsIsFileCore`、`fsIsFolderCore`)只用其未改之 `rePipe`、`lstatOrFalse`、`isRedirectDir`;寫入類函數之路徑拒收、原子寫入家族、`getOptReader` 之改讀法皆未被本套件使用.兩處 `isPlainObj` 不換之理由見 R-BASELINE-01 規則 1 與 R-OBJ-01 規則 6 ④.
+
 ## 其他已知限制
 
 - insert(含 mix 之 add 與 recover)為主鍵已存在即略過之冪等新增,回傳之 id 含被略過者.
@@ -76,4 +78,4 @@
 
 ## 〔delAll 使用須知(使用者裁示)〕
 
-- 使用者 2026-10-17:delAll 須審慎使用、非必要不用;`procOrm`/`mapOrm` 之 delAll 相關 JSDoc 須載明:不給條件(未給、`undefined`、`{}`)即刪除全部;傳非條件物件會 reject(R-INPUT-01);各 ORM 之白名單外運算子會 reject(系列白名單,`C:\opensrcOper\dspec\w-orm系列條件語法支援盤點.md`〈一之三〉).狀態: 已套(2026-10-19,第 33 項批 3): `src/WServOrm.mjs` 類別 JSDoc 之「條件(find)」與「delAll(破壞性操作…)」兩段(`:24`、`:25`),及 README「Conditions (find) and delAll」節;規則見 R-WL-01 規則 5.經資料通道(w-serv-webdata)呼叫之 delAll 與此一致,不另加通道專屬限制.盤點指令: Grep `src/WServOrm.mjs`、`README.md` 搜 `delAll\(破壞性|審慎使用`.
+- 使用者 2026-10-17:delAll 須審慎使用、非必要不用;`procOrm`/`mapOrm` 之 delAll 相關 JSDoc 須載明:不給條件(未給、`undefined`、`{}`)即刪除全部;傳非條件物件會 reject(R-INPUT-01);各 ORM 之白名單外運算子會 reject(系列白名單,主控 dspec `w-orm系列條件語法支援盤點.md`〈一之三〉).狀態: 已套(2026-10-19,第 33 項批 3): `src/WServOrm.mjs` 類別 JSDoc 之「條件(find)」與「delAll(破壞性操作…)」兩段(`:24`、`:25`),及 README「Conditions (find) and delAll」節;規則見 R-WL-01 規則 5.經資料通道(w-serv-webdata)呼叫之 delAll 與此一致,不另加通道專屬限制.盤點指令: Grep `src/WServOrm.mjs`、`README.md` 搜 `delAll\(破壞性|審慎使用`.

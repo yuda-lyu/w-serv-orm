@@ -1,6 +1,6 @@
 # 規則帳本(多人同時編輯之寫入共用核心)
 
-本檔為 `rulebook.md` 之分檔,記 2026-10-22 第 110 項(run01)新增之規則。上位規格: `C:\opensrcOper\dspec\多人同時編輯之寫入契約.md`(以下「規格」,版本 1/`h1`);上位原則: `C:\opensrcOper\sgud\proc\process_principle.md` 第 10 條;方案與三審採納表: `C:\opensrcOper\dnow\20261022221854\方案v2.md`(歸檔後在 `dhist/`)。規格第 15 節對本套件之要求: 純函數子模組(零 import)、`withTabLocks`、`guardWrite`、只改不增、刪除回報未命中;**不提供雜湊快取與 `getTabHash`**。
+本檔為 `rulebook.md` 之分檔,記 2026-10-22 第 110 項(run01)新增之規則。上位規格: 主控 dspec `多人同時編輯之寫入契約.md`(以下「規格」,版本 1/`h1`);上位原則: 主控 `sgud/proc/process_principle.md` 第 10 條;方案與三審採納表: 主控任務 `20261022221854` 之 `方案v2.md`(歸檔後在主控 `dhist/`)。規格第 15 節對本套件之要求: 純函數子模組(零 import)、`withTabLocks`、`guardWrite`、只改不增、刪除回報未命中;**不提供雜湊快取與 `getTabHash`**。
 
 共通說明:
 - 本批規則之行號不寫死(`src/getMapOrm.mjs` 近期頻繁位移),一律依各規則之盤點指令重取.
@@ -22,6 +22,7 @@
 - 單一擁有者: `src/baseline.mjs`(`digestRow`、`buildBaseline`、`compareBaseline`、`checkContract`、`isBaselineValid`、`cyrb53`、`BASELINE_VERSION`、`BASELINE_REJECT`).
 - 規則:
   1. **零依賴與同構**: 檔內無 `import`/`require`/動態 import,不用 Node 專屬全域(`process`、`Buffer` 等),語法限 ES2017 以內(不用 `?.`、`??`、`**`、BigInt 字面值,使用端之舊版打包器不轉譯 node_modules),末尾為單一 `export { ... }` 敘述(同構測試以文字替換該敘述後於 `vm` 執行).型別判定一律用 `Object.prototype.toString` 與原型鏈,不用 `instanceof`(跨 realm 之 Date 與物件同結果).
+     - **檔內之 `isPlainObj` 不改用 wsemi 之 `isPlainObj`**(wsemi 1.9.91 起有;2026-12-01 第 789 項 so789 判定): ①引用即違反本條之零依賴——鏡像實驗(照盤查表直接換)使 `unit-baseline` S01(不得有 import 敘述)與 S03(`vm` 同構,`SyntaxError: Cannot use import statement outside a module`)轉紅,其餘 55 案綠;②兩者之收拒不同,探針 26 類輸入中 7 類不同: 本檔拒而 wsemi 收者——自有 `Symbol.toStringTag` 偽稱他種類之一般物件、`arguments`、模組命名空間物件;本檔收而 wsemi 拒者——原型為無原型物件者(`Object.create(Object.create(null))`);本檔拋錯而 wsemi 回 false 者——標籤 getter 拋錯、已撤銷之 Proxy、`getPrototypeOf` 陷阱拋錯之 Proxy.`isPlainObj` 決定 `canon` 對欄位值之收拒(規則 3),換用即改變 h1 之收拒,依凍結須開 h2.null 原型與他 realm 之一般物件兩者皆收(盤查表要求核對之兩項相同).
   2. **契約驗證**(`checkContract`,三個函數皆先驗證,不合者拋 Error,不靜默): 只允許 `table`、`pk`、`fields`、`serverOnly`、`orderKey`、`scope` 六鍵,以 `Reflect.ownKeys` 檢查(含不可列舉鍵與 Symbol 鍵;拼錯之鍵,如 `orderkey` 會使名次政策靜默失效,故拋錯);`pk` 非空字串;`fields` 非空、不重複之非空字串陣列(空 `fields` 會使基準對任何欄位變動都不敏感,故拒收);`serverOnly` 與 `fields` 無交集;`orderKey` 不在 `fields`、不等於 `pk`;`scope` 為函數.
   3. **列摘要**(`digestRow`): 只取 `fields` 依宣告序、只讀自有屬性;欄位**頂層**之 `undefined`/`null`/`''`(含缺欄)為同一空值;`Date` 轉 ISO 字串;BigInt 轉十進位字串;物件鍵遞迴依 UTF-16 碼元序排序,陣列保序;數字與字串**不互轉**;巢狀值只依 JSON 語意(物件鍵之值為 `undefined` 者略去、陣列內 `undefined` 為 `null`、巢狀之 `null` 與 `''` 不等價);`-0` 與 `0` 同(JSON 語意);其餘非 JSON 值(function、symbol、NaN、±Infinity、無效 Date、Map、Set、RegExp、TypedArray、Error、類別實例與帶原型之物件、帶自有可列舉非索引屬性之陣列如 `toJSON`: 該屬性不入摘要卻會在 JSON 傳輸時改變內容而使兩端摘要不同)與深度逾 100、單列節點逾 10 萬者拋 Error;列本身須標籤為 Object 之物件(陣列、Map、Set、Date 等拋 Error).序列化直接組 JSON 文字(不建中介物件: 鍵為 `__proto__` 時賦值會改設原型).格式 `'h1:'` 加 14 位小寫 16 進位(cyrb53 補零).**h1 凍結**: 演算法或欄位政策有任何改動即開 h2(作法見檔頭註解),`test/unit-baseline.test.mjs` D13、D14 之凍結向量為其守門.
   4. **主鍵**(`pkOf`): 非空字串原樣、有限數字與 BigInt 轉十進位字串,其餘(空字串、null、undefined、布林、物件、NaN、±Infinity)為缺漏;`buildBaseline` 遇缺漏或同批重複拋帶 `key: 'baselineFormat'` 之 Error(訊息列 `rows[k]` 位置,不回顯主鍵值);`scope` 外之列不檢查主鍵.
@@ -44,6 +45,7 @@
   - cyrb53 為 53 位元非密碼學雜湊,用於一致性比對,非安全邊界;碰撞機率約 2^-53/列.
   - 走訪上限(深度 100、單一欄位值節點 10 萬)為保護,合法資料遠低於此.
   - 同構之「瀏覽器打包後」僅以 `vm` 乾淨全域模擬(無實際打包器);各使用端依規格 V10 以實際傳輸路徑驗證.
+  - `isPlainObj` 對上列 7 類輸入之收拒未由 `unit-baseline` 之行為案釘住(2026-12-01 so789 鏡像實驗: 換成 wsemi 版時只有 S01、S03 轉紅);換用之守門目前只靠零依賴之靜態與 `vm` 檢查.
 
 ## R-LOCK-01 每實例共用表鎖 withTabLocks
 

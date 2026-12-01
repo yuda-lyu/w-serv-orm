@@ -28,7 +28,7 @@
 
 ## tm-servorm(2026-10-29 派工,新 session): 計時器測試改以事件同步(R-TRACE-01)
 
-規則與處理清單見 `rulebook_timer.md`;規格 `C:\opensrcOper\dspec\計時器相關函數之觀察回調與測試.md`.以下只記往後會再用到的經驗.
+規則與處理清單見 `rulebook_timer.md`;規格 主控 dspec `計時器相關函數之觀察回調與測試.md`.以下只記往後會再用到的經驗.
 
 - **盤點表只是起點,要以「站點全集」重盤**: timer-inv01 明細表列本套件 C 類 13 案、(d) 5 案;讀碼後以 `addFun*` 為軸(Grep 全部 37 處註冊)得 C 類 20 案(多出 I06、I09、K06、K07、L05、D03、N09,同為註冊後固定 `wait`),(d) 6 案(多出 S04:時間量測包在輔助函式 `elapsed`,`Date.now() - t` 的 Grep 看不到).盤法: 先找「被測物的計時器」(`src/` 內唯一一處 `setTimeout`),再反查所有等它的測試站點,不從測試端的等待字串往回找.
 - **基準 0 失敗是預期,不是白改**: 本套件 C 類案等的是 1ms 生效計時器,而測試用 `wait(5)`/`wait(20)`;Node 於同一輪事件迴圈建立之計時器依到期時間排序,5ms 者必在 1ms 者之後,故 8 壓力行程、事件迴圈阻塞 400:1000、重度阻塞 1500:3000 下改造前皆 0 失敗(25 次 x 339 案).改造的價值是去掉對「計時器排序實作細節與延遲長短」的依賴: 變異 P01(生效延遲 1ms 改 40ms,非缺陷)舊測試 16 案轉紅、新測試 0;案耗時縮短(例 I09 47→15ms).往後遇到「等自有短計時器」類,先預期基準不會紅,改善證據走「變異 + 耗時 + 設計去除假設」(規格 P7 已載)。
@@ -98,3 +98,11 @@
 - **A27b 之註解隨後端而過時**: 該案「繼承」格之註解寫「直呼時視為已存在而略過,不以直呼為預言機」,1.0.73 後不成立,但案本身仍綠(只斷言本層規則)——綠燈不代表註解仍真.升版後除看紅案外,Grep 「繼承」「直呼」等描述性字眼逐處核對;本輪改為依序直呼 insert、del 為預言機並加 `same` 斷言.
 - **變異(副本 `./tmp/osv568b/mut3/`,`--cwd` 跑)**: M3(`getRowId` 對無自有描述子者讀 `row.id` ＋ `copyRowWithId` 恆定義 `id`)使 A27 於新預言機格「insert 繼承數字id 123: 表內容同直呼」轉紅,A27b 於繼承 a1 之 mix 轉為 `same id in add and del` 誤拒轉紅;副本放在 repo `./tmp/` 下即可由上層 `node_modules` 解析相依,不必連接點.
 - **`npm install --save-dev <pkg>@^x` 之順手改動**: ①`package.json` 補結尾換行(原檔無); ②`package-lock.json` 頂層 `version` 兩處同步為 `package.json` 之版本(原落後一版).本輪指示「不改本庫版本」,故以 Edit 還原這三處(非 git 還原類指令),最終 `git diff` 只剩 `w-orm-lowdb` 之 `^1.0.73`、lock 之 1.0.73 與 integrity.升版後務必 `git diff --stat -- package.json package-lock.json` 與逐行看一次.
+
+## so789(2026-12-01 派工,新 session): wsemi 1.9.91 之 `isPlainObj` 換用評估(第 789 項)
+
+- **盤查表之「直接換」要先對照檔案層之約束**: 盤查表把 `src/baseline.mjs` 之 `isPlainObj` 列為「直接換;換前核對是否收 null 原型與他 realm」,兩項確實相同,但該檔為零依賴同構(R-BASELINE-01 規則 1)且 h1 凍結,引用 wsemi 即違規.先讀檔頭註解與所屬規則,再看語意.
+- **同名之第二份實作要自己盤**: 盤查表只列 `baseline.mjs:48`,Grep `function isPlainObj` 另得 `src/getMapOrm.mjs:236`(R-OBJ-01 規則 6 ④ 之較嚴判準),同類判定須一併處置並回報盤查表之漏列.
+- **「不換」之證據用兩種**: ①探針以原始碼抽出之函數本體(`new Function` 組回,不另抄寫,避免抄本與原檔漂移)對 26 類輸入與 wsemi 版並列;②鏡像(`./tmp/<案>/mirror/` 只放改後之 src 與測試,相依由上層 `node_modules` 解析)照表換用後跑受影響測試,看哪些既有案攔下.本輪 ② 顯示 `unit-baseline` 只有 S01、S03(零依賴守門)攔下,收拒之語意未被行為案釘住,已記於 R-BASELINE-01〈已知限制〉.
+- **只在既有註解行尾補理由**: 加新註解行會使 `getMapOrm.mjs` 其後之行號全體位移(帳本多處引用行號);併入既有註解行則行數不變,`git diff --stat` 每檔 1 行.
+- **1.9.90 → 1.9.91 之核對以載入圖為準**: 自本套件全部進入點(src、test、toolg、schema)展開相對與自有套件之深層匯入,得 88 個實際載入之 wsemi 檔(含 w-data-collector、w-orm-lowdb、w-package-tools 被載入者),與 `npm pack wsemi@1.9.90` 之 src 逐檔比對,有程式改動者只 `_fsLink.mjs`,再看被載入者用到它哪些匯出(皆未改).README〈Next release〉列之破壞性變更多屬未被載入之 fs 寫入函數.
