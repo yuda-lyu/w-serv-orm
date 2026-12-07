@@ -8,15 +8,48 @@ An operator for orm in server.
 [![npm download](https://img.shields.io/npm/dm/w-serv-orm.svg)](https://npmjs.org/package/w-serv-orm) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-serv-orm.svg)](https://www.jsdelivr.com/package/npm/w-serv-orm)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-serv-orm/WServOrm.html).
+## 定位
+伺服端之ORM操作封裝,含稽核欄位、輸入檢查與多人編輯寫入控制
+
+## 何時用 / 不適用
+- 適用:
+  - 伺服端依資料表定義(`ds`)建立各表之ORM實例,查詢與寫入統一經 `procOrm(userId, woName, mode, input, opt)`
+  - 寫入時要自動補字串型主鍵 `id` 與稽核欄位(`ds` 之 `keys` 有列者)、檢查輸入列並清除字串欄位之XSS內容
+  - 多位使用者可同時編輯同一資料表,開著舊畫面者存檔時須整次拒收(寫入契約、`withTabLocks`、`guardWrite`)
+  - 資料表之備份與還原(`backup`、`recover`;還原以 `insert` 寫入,須先清空資料表)
+- 不適用:
+  - 資料庫之實際存取:由 `w-orm-lowdb`、`w-orm-mongodb`、`w-orm-reladb` 等 `w-orm-*` 提供,建構時傳入
+  - 授權:`procOrm` 不做授權,開放給前端時由開放處把關
+  - 提供前端呼叫之資料通道:用 `w-serv-webdata` 或 `w-serv-hapi`
+  - 多行程或多實例部署之寫入互斥:鎖只在同一實例內有效(見〈部署前提〉)
+
+## API 一覽
+<!-- wpt:api:start files=WServOrm.mjs,baseline.mjs,checkOptRemoved.mjs,getDb.mjs,genTestData.mjs,safeKeys.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WServOrm | ds, WOrm, url, db, [opt], [opt.logDetail], [opt.funLog] | 產生伺服器ORM的支援物件 |
+| cyrb53 | str, [seed] | cyrb53: 53位元非密碼學雜湊(純JS), 用途為一致性比對, 非安全邊界; 以UTF-16碼元逐一計算, 各引擎結果相同 |
+| checkContract | contract | 驗證寫入契約(不合者拋Error，不靜默) |
+| digestRow | row, contract | 計算單列摘要(版本h1) |
+| buildBaseline | rows, contract | 建立基準: 有序之 [[id, digest], ...] |
+| isBaselineValid | baseline | 判斷基準格式是否合法(含版本) |
+| compareBaseline | rowsNow, baseline, contract | 以基準比對目前之列(伺服端於表鎖內以新鮮讀取之列呼叫) |
+| pickWriteRow | row, contract | 取得寫入列(存檔採用客戶端值之欄位白名單): 只含 contract.pk 與 contract.fields 內且列上自有、值非undefined之欄位 |
+| getRejectKey | err | 取得拒收鍵: 同時處理 procOrm 之字串 reject(如 'rowNotFound')與 guardWrite 之 Error reject(帶 key) |
+| checkOptRemoved | [opt] | 檢查opt是否帶有本套件已移除之設定(公開子模組，見README〈公開子模組〉) |
+| getDb.backup | woItems, [opt], [opt.bLog], [opt.logDetail], [opt.funLog] | 備份各資料表至檔案(公開子模組，見README〈公開子模組〉) |
+| getDb.recover | woItems, fp, [opt], [opt.bRela], [opt.ds], [opt.genModelsByTabs], [opt.fdModels], [opt.bLog], [opt.logDetail], [opt.funLog] | 由備份檔以insert還原各資料表(公開子模組，見README〈公開子模組〉) |
+| genTestData | ds, woItems, [opt], [opt.mode], [opt.hookFunTestData], [opt.bLog], [opt.logDetail], [opt.funLog] | 離線產製測試資料(公開子模組，見README〈公開子模組〉) |
+
+<!-- wpt:api:end -->
 
 ## 公開子模組(Public submodules)
 下游(w-web-sso、w-web-api、w-web-task、w-web-perm 等)對本套件之深層匯入(`w-serv-orm/src/<檔>.mjs`)**只限下表〈公開(可深層匯入)〉所列之檔**；`src/` 下其餘 `.mjs` 皆為**內部檔**(見〈內部檔〉表)，不保證穩定(簽名、匯出與行為可於任何版本改動，且不列入 Breaking changes)，下游不得匯入。
 
 本節之兩張表為「公開子模組清單」之**單一來源**：測試 `test/unit-publicmods.test.mjs` 把表與 `src/*.mjs` 實際檔案逐一比對(每個檔恰屬一表、匯入路徑與匯出名稱須與實際一致、每個公開子模組須有契約案)，新增、移除或改名任一 `src/*.mjs` 須同步更新本節，否則該測試判紅。
 
-**穩定性承諾**(適用於公開表之各檔)：匯出名稱、參數、回傳值與錯誤語意不變；須改動時先列入下節〈Breaking changes〉再改。僅表中「穩定性承諾」欄所載之範圍受保證(例如錯誤訊息只保證起首之固定句，其後之提示句不在內)。
+**穩定性承諾**(適用於公開表之各檔)：匯出名稱、參數、回傳值與錯誤語意不變；須改動時先列入〈Breaking changes〉再改。僅表中「穩定性承諾」欄所載之範圍受保證(例如錯誤訊息只保證起首之固定句，其後之提示句不在內)。
 
 ### 公開(可深層匯入)
 
@@ -130,26 +163,6 @@ let so = WServOrm(ds, WOrm, url, db, { funLog })
 * **本套件以固定詞彙組成之 reject 與 throw 一律原樣**(如 `failed to save data`、`failed to save data: id[...]`、`rowNotFound`、`invalid woItems`、`addFunCheck needs a function, but got ...`)：即使密碼為其子字串也不挖空(挖空會反推短密碼)。`procOrm` 之 ORM 錯誤本即只以固定字串轉出，不受影響。
 * 工具路徑之失敗訊息(`recover` 之 `failed to recover data into table[表名]: ...`、`genTestData` 之 `failed to write test data into table[表名]: ...`)只對其中 ORM 回傳原文(含逐筆 `err`)之段經 wsemi `diag.mask`，固定前綴與表名原樣。
 * `withTabLocks` 之 `fn` 與 `guardWrite` 之 `read`、`write` 之 reject 原樣轉出(其多為 `procOrm` 之固定詞彙，須原樣供 `getRejectKey` 判讀)。
-
-## Breaking changes
-
-* **2026-11-20(主鍵給了而無效者整批拒絕，不再補新主鍵；對齊 `w-orm-*` 全族規則)**：
-  * `procOrm` 之 `insert`、`save`、`mix`(`add`、`diff`)，資料表之主鍵欄為字串型或型別未知者，列之 `id` 若為**給了而無效**(布林、物件、陣列、`NaN`、`±Infinity`、`BigInt`、`Symbol`、`Date`、函數、包裝物件)，原視為未提供而補新主鍵寫入(`new String('a')` 經複製成 `'a'` 寫入)，**改為於任何寫入之前整批 reject** `failed to insert data, invalid id: data[k]`(`save`、`mix` 之訊息起首見〈Rows〉)，不寫入任何一筆(含同批之有效列與未帶列)。使用端經 JSON 資料通道可送達 `true`、`false`、`{}`、`[]` 等；呼叫端若依賴「給了無效主鍵即被補新主鍵」(如把不明型別之欄位值直接當 `id` 送入)須於送入前自行改為未帶(省略 `id` 或 `undefined`/`null`/`''`)或有效主鍵。
-  * **不變**：未帶者(`undefined`、`null`、`''`、無 `id` 鍵、繼承或不可列舉之 `id`)照補主鍵；有限數字依字串型主鍵欄轉為字串；非空字串原樣；主鍵欄為整數型等(本層不補值之表)原樣交後端；`del`、`mix` 之 `del`、`select`、`delAll` 不變；`woItems` 直接呼叫後端不經本層。
-* **2026-10-31(公開子模組清單)**：
-  * 新增公開子模組(純新增，既有行為不變)：`src/checkOptRemoved.mjs`、`src/getDb.mjs`、`src/genTestData.mjs`，連同既有之 `src/WServOrm.mjs`、`src/baseline.mjs`、`src/safeKeys.mjs`，用途、匯入路徑、匯出與穩定性承諾見〈公開子模組〉。
-  * 明定 `src/` 下其餘 `.mjs` 為內部檔，不再保證穩定、不列入 Breaking changes：`getMapOrm.mjs`、`getProc.mjs` 不公開，原直接匯入此二檔以組真實 `procOrm` 者(僅下游測試)，改用 `WServOrm(ds, 替身WOrm, url, db)` 之 `procOrm`(結果等價)，探測已移除之設定改用 `checkOptRemoved`；本套件之程式行為未變。
-* **2026-10-30(診斷輸出收斂為 wsemi 公開 API;wsemi ≥ 1.9.33)**：
-  * **刪除 `src/getDiagBrief.mjs` 匯出之 `getUrlSecrets(url)`**：改為 wsemi 的 `getDiagSecrets({ conns: [url] })`（連線字串〔含 `://` 或 `@`〕列為網址，其餘〔檔案型資料庫之位置〕列為儲存路徑，與舊函數結果相同）。原深層匯入 `w-serv-orm/src/getDiagBrief.mjs` 取 `getUrlSecrets` 者（w-web-task 之 `server/genDiag.mjs`、w-web-perm 之 `server/maskRaw.mjs`）須改用 `getDiagSecrets({ conns })`；`getDiagBrief.mjs` 為本套件內部檔，不再提供給下游。
-  * **公開 `SAFE_KEYS`**：`import { SAFE_KEYS } from 'w-serv-orm/src/safeKeys.mjs'`（用途與用法見上節〈公開 `SAFE_KEYS`〉）。
-  * 本套件不再匯入 wsemi 之底線內部檔（`_diagKit.mjs`）：`isProxy` 改用 wsemi 公開之 `wsemi/src/isProxy.mjs`，描述子與自有鍵判斷改用內建 `Object.getOwnPropertyDescriptor`、`Object.prototype.hasOwnProperty.call`。
-* **2026-10-29(診斷輸出改用 wsemi 共用模組;wsemi ≥ 1.9.31)**：
-  * `opt.logDetail`、`opt.funLog` 之細節**開始遮罩連線憑證**(舊版原樣，含 `getSettings` 之 `dbPassword`)，且一律為拷貝(舊版部分站點交 `funLog` 原參照)；拷貝不再沿用使用端之原型(類別實例之副本為一般物件，錯誤之副本為內建錯誤類別)，形態標記依 wsemi `maskDiagCopy`(如 `Promise` 為 `[Promise]`、無法讀取之 `stack` 為 `[Stack unavailable]`)。
-  * `logDetail` 之輸出一律為 `console.log(標籤, 細節)`：舊版 `getDb.backup`/`getDb.recover` 失敗、`getSettings` 讀取失敗之 `console.log(err)`(無標籤)改為帶標籤(`backup catch`、`recover catch`、`getSettings catch`)。
-  * 摘要 `safe` 之形狀：備份還原進度由表名字串改為 `{ table: 表名 }`；`data has unsupported key`、`same id across steps` 由訊息陣列改為 `{ msgs: [...] }`；白名單外之鍵丟棄。
-  * `errType` 只列內建錯誤類別名(驅動之類別名如 `MongoServerError` 改為 `Error`)；`errCode` 由樣式白名單改為 wsemi 明列之代碼集合(未明列之整數與字串不再列出，如 `ERR_DUP_KEY`、`987654321`)。
-  * 對外錯誤值：外來值含本實例之連線憑證者改為副本(見上節)；含憑證之擴充函數 reject、ORM 之 `close`/建構錯誤、`backup`/`recover`/`genTestData` 之外來錯誤，其訊息之憑證為 `***`。`recover`、`genTestData` 失敗訊息中之 ORM 回傳原文經遮罩。
-  * 移除 `src/getDiag.mjs`(`getOptLog`、`getOptLogLoose`、`getDiag`、`getBriefErr`、`cpDetail` 等)；摘要函數 `getBriefFails`、`getBriefResult`、`getBriefType`、`getBriefCount` 移至 `src/getDiagBrief.mjs`。直接使用 `getMapOrm(ds, woItems, opt)` 者之 `opt.logDetail`/`opt.funLog` 型別錯誤不再拋錯(依 wsemi `getDiag` 之寬鬆讀取；型別檢核留在 `WServOrm` 建構子)。
 
 ## Concurrent editing (write contract, withTabLocks, guardWrite, mustExist, keepUserId)
 供「多位使用者可同時編輯、且可能開著舊畫面存檔」之後台使用：舊畫面存檔整次拒收(先動先贏、零寫入)，看著最新資料改者與不帶基準之寫入(外部同步、外部應用)照常寫入，已刪之列不復活，不部分寫入。規格見 opensrcOper 之 `dspec/多人同時編輯之寫入契約.md`；以下為本套件提供之部分。
@@ -341,3 +354,53 @@ console.log(r) //回傳server用orm相關函數
 
 // export default r
 ```
+
+## 用法
+以Node.js執行ES module;資料庫後端用 `w-orm-lowdb`(須另行安裝),於工作目錄寫出 `db.json`.
+
+```alias
+import WOrm from 'w-orm-lowdb/src/WOrmLowdb.mjs' //自行選擇w-orm系列之後端
+import WServOrm from 'w-serv-orm/src/WServOrm.mjs'
+
+//ds: 各資料表之欄位清單(keys); 欄位含userId、timeCreate、userIdUpdate、timeUpdate者寫入時自動填稽核值
+let ds = {
+    users: {
+        keys: ['id', 'name', 'userId', 'timeCreate', 'userIdUpdate', 'timeUpdate'],
+    },
+}
+
+let { procOrm, closeAll } = WServOrm(ds, WOrm, './db.json', 'demo')
+
+//procOrm(操作者, 表名, 操作, 數據); 本套件不做授權, 開放給前端時由開放處把關
+await procOrm('amy', 'users', 'insert', [{ id: 'u1', name: 'peter' }]) //主鍵已存在者略過
+await procOrm('bob', 'users', 'save', [{ id: 'u1', name: 'rosemary' }])
+let [r] = await procOrm('amy', 'users', 'select', { id: 'u1' })
+console.log(r.name, r.userId, r.userIdUpdate)
+
+await closeAll()
+
+// => rosemary amy bob
+```
+
+## Breaking changes
+
+* **2026-11-20(主鍵給了而無效者整批拒絕，不再補新主鍵；對齊 `w-orm-*` 全族規則)**：
+  * `procOrm` 之 `insert`、`save`、`mix`(`add`、`diff`)，資料表之主鍵欄為字串型或型別未知者，列之 `id` 若為**給了而無效**(布林、物件、陣列、`NaN`、`±Infinity`、`BigInt`、`Symbol`、`Date`、函數、包裝物件)，原視為未提供而補新主鍵寫入(`new String('a')` 經複製成 `'a'` 寫入)，**改為於任何寫入之前整批 reject** `failed to insert data, invalid id: data[k]`(`save`、`mix` 之訊息起首見〈Rows〉)，不寫入任何一筆(含同批之有效列與未帶列)。使用端經 JSON 資料通道可送達 `true`、`false`、`{}`、`[]` 等；呼叫端若依賴「給了無效主鍵即被補新主鍵」(如把不明型別之欄位值直接當 `id` 送入)須於送入前自行改為未帶(省略 `id` 或 `undefined`/`null`/`''`)或有效主鍵。
+  * **不變**：未帶者(`undefined`、`null`、`''`、無 `id` 鍵、繼承或不可列舉之 `id`)照補主鍵；有限數字依字串型主鍵欄轉為字串；非空字串原樣；主鍵欄為整數型等(本層不補值之表)原樣交後端；`del`、`mix` 之 `del`、`select`、`delAll` 不變；`woItems` 直接呼叫後端不經本層。
+* **2026-10-31(公開子模組清單)**：
+  * 新增公開子模組(純新增，既有行為不變)：`src/checkOptRemoved.mjs`、`src/getDb.mjs`、`src/genTestData.mjs`，連同既有之 `src/WServOrm.mjs`、`src/baseline.mjs`、`src/safeKeys.mjs`，用途、匯入路徑、匯出與穩定性承諾見〈公開子模組〉。
+  * 明定 `src/` 下其餘 `.mjs` 為內部檔，不再保證穩定、不列入 Breaking changes：`getMapOrm.mjs`、`getProc.mjs` 不公開，原直接匯入此二檔以組真實 `procOrm` 者(僅下游測試)，改用 `WServOrm(ds, 替身WOrm, url, db)` 之 `procOrm`(結果等價)，探測已移除之設定改用 `checkOptRemoved`；本套件之程式行為未變。
+* **2026-10-30(診斷輸出收斂為 wsemi 公開 API;wsemi ≥ 1.9.33)**：
+  * **刪除 `src/getDiagBrief.mjs` 匯出之 `getUrlSecrets(url)`**：改為 wsemi 的 `getDiagSecrets({ conns: [url] })`（連線字串〔含 `://` 或 `@`〕列為網址，其餘〔檔案型資料庫之位置〕列為儲存路徑，與舊函數結果相同）。原深層匯入 `w-serv-orm/src/getDiagBrief.mjs` 取 `getUrlSecrets` 者（w-web-task 之 `server/genDiag.mjs`、w-web-perm 之 `server/maskRaw.mjs`）須改用 `getDiagSecrets({ conns })`；`getDiagBrief.mjs` 為本套件內部檔，不再提供給下游。
+  * **公開 `SAFE_KEYS`**：`import { SAFE_KEYS } from 'w-serv-orm/src/safeKeys.mjs'`（用途與用法見〈公開 `SAFE_KEYS`〉）。
+  * 本套件不再匯入 wsemi 之底線內部檔（`_diagKit.mjs`）：`isProxy` 改用 wsemi 公開之 `wsemi/src/isProxy.mjs`，描述子與自有鍵判斷改用內建 `Object.getOwnPropertyDescriptor`、`Object.prototype.hasOwnProperty.call`。
+* **2026-10-29(診斷輸出改用 wsemi 共用模組;wsemi ≥ 1.9.31)**：
+  * `opt.logDetail`、`opt.funLog` 之細節**開始遮罩連線憑證**(舊版原樣，含 `getSettings` 之 `dbPassword`)，且一律為拷貝(舊版部分站點交 `funLog` 原參照)；拷貝不再沿用使用端之原型(類別實例之副本為一般物件，錯誤之副本為內建錯誤類別)，形態標記依 wsemi `maskDiagCopy`(如 `Promise` 為 `[Promise]`、無法讀取之 `stack` 為 `[Stack unavailable]`)。
+  * `logDetail` 之輸出一律為 `console.log(標籤, 細節)`：舊版 `getDb.backup`/`getDb.recover` 失敗、`getSettings` 讀取失敗之 `console.log(err)`(無標籤)改為帶標籤(`backup catch`、`recover catch`、`getSettings catch`)。
+  * 摘要 `safe` 之形狀：備份還原進度由表名字串改為 `{ table: 表名 }`；`data has unsupported key`、`same id across steps` 由訊息陣列改為 `{ msgs: [...] }`；白名單外之鍵丟棄。
+  * `errType` 只列內建錯誤類別名(驅動之類別名如 `MongoServerError` 改為 `Error`)；`errCode` 由樣式白名單改為 wsemi 明列之代碼集合(未明列之整數與字串不再列出，如 `ERR_DUP_KEY`、`987654321`)。
+  * 對外錯誤值：外來值含本實例之連線憑證者改為副本(見〈對外錯誤值〉)；含憑證之擴充函數 reject、ORM 之 `close`/建構錯誤、`backup`/`recover`/`genTestData` 之外來錯誤，其訊息之憑證為 `***`。`recover`、`genTestData` 失敗訊息中之 ORM 回傳原文經遮罩。
+  * 移除 `src/getDiag.mjs`(`getOptLog`、`getOptLogLoose`、`getDiag`、`getBriefErr`、`cpDetail` 等)；摘要函數 `getBriefFails`、`getBriefResult`、`getBriefType`、`getBriefCount` 移至 `src/getDiagBrief.mjs`。直接使用 `getMapOrm(ds, woItems, opt)` 者之 `opt.logDetail`/`opt.funLog` 型別錯誤不再拋錯(依 wsemi `getDiag` 之寬鬆讀取；型別檢核留在 `WServOrm` 建構子)。
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-serv-orm/WServOrm.html).
