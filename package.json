@@ -1,6 +1,6 @@
 {
   "name": "w-serv-orm",
-  "version": "1.1.85",
+  "version": "1.1.86",
   "description": "伺服端之ORM操作封裝,含稽核欄位、輸入檢查與多人編輯寫入控制",
   "main": "dist/w-serv-orm.umd.js",
   "dependencies": {
@@ -9,7 +9,7 @@
     "wsemi": "^1.9.112"
   },
   "devDependencies": {
-    "w-orm-lowdb": "^1.0.105",
+    "w-orm-lowdb": "^1.0.106",
     "w-package-tools": "^1.1.40"
   },
   "scripts": {
