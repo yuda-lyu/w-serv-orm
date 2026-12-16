@@ -47,6 +47,7 @@ let WIRE = {
     R07: 'R-fixed',
     R11: 'R+D',
     R12: 'R+D',
+    R28: 'R',
     A01: 'A',
     A07: 'A',
     A11: 'own 語料驗genDiagFunLog之opt.safeKeys; 本套件之下游以公開之SAFE_KEYS(src/safeKeys.mjs)為其值, 以語料之safe樣本(含憑證鍵名)驗名單外之鍵被丟棄、本套件之鍵原樣轉寫; 與實際產出一致見unit-diagsafe',
@@ -164,16 +165,16 @@ describe('diaglog-wire(R-DIAG-01接線)', function() {
 
     describe('A. 共用語料wire案之接線', function() {
 
-        it('[靜態] 語料之wire案(20案)皆已於處置表登錄, 不得有未處置者', function() {
+        it('[靜態] 語料之wire案(24案)皆已於處置表登錄, 不得有未處置者', function() {
             //dspec D5: 各套件之接線測試以同一語料跑其宣告之路徑; 新增之wire案須先登錄處置
             let ids = diagCases.cases.filter((c) => c.wire).map((c) => c.id).sort()
             assert.deepStrictEqual(ids, Object.keys(WIRE).sort())
-            assert.strictEqual(ids.length, 23)
+            assert.strictEqual(ids.length, 24)
             let kinds = {}
             Object.values(WIRE).forEach((v) => {
                 kinds[v.split(' ')[0]] = (kinds[v.split(' ')[0]] || 0) + 1
             })
-            assert.deepStrictEqual(kinds, { 'D': 9, 'S': 1, 'L': 1, 'static': 1, 'R': 2, 'own': 4, 'R-fixed': 1, 'R+D': 2, 'A': 2 })
+            assert.deepStrictEqual(kinds, { 'D': 9, 'S': 1, 'L': 1, 'static': 1, 'R': 3, 'own': 4, 'R-fixed': 1, 'R+D': 2, 'A': 2 })
         })
 
         for (let id of Object.keys(WIRE).filter((k) => WIRE[k] === 'D')) {
@@ -313,6 +314,17 @@ describe('diaglog-wire(R-DIAG-01接線)', function() {
             let err = await viaHook(ctx.sec.url, e)
             let { fun } = await viaOrmCatch(ctx.sec.url, e)
             assert.strictEqual(c.expect.check({ e, r: err, c: fun[0][2] }), true)
+        })
+
+        it('R28 持有共用連線資源之錯誤值: 擴充函數reject與ORM之close reject, 轉出副本內agent、socket、Session、分派器為[Object]', async function() {
+            //dspec〈診斷輸出與遮罩〉§2: maskDiagErr對持有共用連線資源者亦視為須處理, 該資源以'[Object]'呈現; 本套件可搭配任一w-orm-*, ORM之錯誤可能持有連線物件
+            let c = getCase('R28')
+            let ctx = mkCtx()
+            let err = await viaHook(ctx.sec.url, c.make(ctx))
+            assert.strictEqual(diagCases.verify(c, err, ctx), null)
+            let so = WServOrm(DS, mkWOrm({ close: () => Promise.reject(c.make(ctx)) }), ctx.sec.url, 'db')
+            let errClose = await getReject(so.closeAll())
+            assert.strictEqual(diagCases.verify(c, errClose, ctx), null)
         })
 
         it('A01/A07 伺服端轉接器(下游w-web-*之用法): genDiagFunLog之funLog交本套件, write只收{ event, label, safe }, 細節不取(funLog只收2引數)', async function() {
