@@ -136,7 +136,7 @@
 - 依據: adjustData 之 clearXSS 以 lodash each 遍歷各元素,字串、陣列元素被展開成 `{0:…,1:…}` 寫入、數字等變成 `{}`,resolve 而寫入垃圾紀錄,並繞過 w-orm-lmdb 1.0.39 之「元素須為物件」檢查(審計 run01 全盤 M6);mix 各段為物件時回報為每欄一個 `{id: undefined}`(M7);後端對非物件之 find 一律刪除全表(M10,lmdb、lowdb、reladb 實測);select 之非物件 find 於多數後端視為無條件而回全表,傳了值卻不是條件物件通常是呼叫端之錯誤(如變數意外為 null),默默回全表比報錯危險(dspec 一之一,使用者 2026-10-16 裁示).
 - 已知限制:
   - 規則 3 之純物件判準比主控派工裁示 D3 字面之「一般物件(與 delAll 同式)」更嚴(delAll 原用 isobj,現與 select 共用 getErrFind,一併收緊): 為外審 opus #4、sol F2 實測之靜默全表操作而收緊,與 dspec 一之一第 2 點之清單一致;影響僅及傳類別實例、`Object.create(proto)` 等之行程內呼叫端(庫內盤點 0 處).主控 2026-10-17 複審裁示採用(T2).
-  - 經 JSON 傳輸(如 w-serv-webdata 資料通道)時,陣列內之 `undefined` 成為 `null`(JSON 語意,以 `JSON.stringify([undefined])` 為 `[null]` 推論,w-converhp 之序列化未另實測),故前端明示傳 `select(undefined)` 者到達本套件為 `null` 而被 reject;不帶參數或僅帶回調函數之 `select()`(w-serv-webdata 客戶端 `args=[...arguments]`,回調函數被剔除)到達者為 `undefined`,照常.
+  - 經 JSON 傳輸(如 w-serv-webdata 資料通道)時,陣列內之 `undefined` 成為 `null`(JSON 語意,以 `JSON.stringify([undefined])` 為 `[null]` 推論,w-conver-hapi 之序列化未另實測),故前端明示傳 `select(undefined)` 者到達本套件為 `null` 而被 reject;不帶參數或僅帶回調函數之 `select()`(w-serv-webdata 客戶端 `args=[...arguments]`,回調函數被剔除)到達者為 `undefined`,照常.
 - 盤點指令: Grep `src/getMapOrm.mjs` 搜 `getItemsNotObj\(|getErrFind\(|getMsgsBadKey\(|getOwnItem\(|need the result object`;並搜 `get\(woItems|get\(ds, woName|woItems\[|ds\[woName\]` 確認 woName 之每個查表處皆經 getOwnItem 或已由其保證(`ds[woName]` 於 `wo` 為自有屬性之後).
 - 站點全集與判準(2026-10-17 重取,`src/getMapOrm.mjs`):
   - getErrFind `:501-523`(含 isPlainObj `:198-207`): select 之檢查 `:843`(早於 castIdFind 與 `wo.select`,`:850`)、delAll 之檢查 `:976`(早於 `wo.delAll` `:983`): 已套(select 為 2026-10-17 新增).
