@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WServOrm.html">WServOrm</a></li></ul><h3>Global</h3><ul><li><a href="global.html#SAFE_KEYS">SAFE_KEYS</a></li><li><a href="global.html#backup">backup</a></li><li><a href="global.html#buildBaseline">buildBaseline</a></li><li><a href="global.html#checkContract">checkContract</a></li><li><a href="global.html#checkOptRemoved">checkOptRemoved</a></li><li><a href="global.html#compareBaseline">compareBaseline</a></li><li><a href="global.html#cyrb53">cyrb53</a></li><li><a href="global.html#digestRow">digestRow</a></li><li><a href="global.html#genTestData">genTestData</a></li><li><a href="global.html#getRejectKey">getRejectKey</a></li><li><a href="global.html#isBaselineValid">isBaselineValid</a></li><li><a href="global.html#isOrmFail">isOrmFail</a></li><li><a href="global.html#pickWriteRow">pickWriteRow</a></li><li><a href="global.html#recover">recover</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WServOrm.html">WServOrm</a></li></ul><h3>Global</h3><ul><li><a href="global.html#SAFE_KEYS">SAFE_KEYS</a></li><li><a href="global.html#backup">backup</a></li><li><a href="global.html#buildBaseline">buildBaseline</a></li><li><a href="global.html#checkContract">checkContract</a></li><li><a href="global.html#checkOptRemoved">checkOptRemoved</a></li><li><a href="global.html#compareBaseline">compareBaseline</a></li><li><a href="global.html#cyrb53">cyrb53</a></li><li><a href="global.html#digestRow">digestRow</a></li><li><a href="global.html#genTestData">genTestData</a></li><li><a href="global.html#getRejectKey">getRejectKey</a></li><li><a href="global.html#getRowsExpect">getRowsExpect</a></li><li><a href="global.html#isBaselineValid">isBaselineValid</a></li><li><a href="global.html#isOrmFail">isOrmFail</a></li><li><a href="global.html#pickWriteRow">pickWriteRow</a></li><li><a href="global.html#recover">recover</a></li></ul>
     
 </nav>
 
@@ -238,14 +238,14 @@ let so = WServOrm(ds, WOrm, url, db, { funLog })</code></pre>
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>備份各資料表至檔案(公開子模組，見README〈公開子模組〉)</p>
-<p>各表以select取全部數據，寫入「模組載入時之工作目錄」(載入後改變cwd不影響)下之backup-時間.json，內容為[{ name, data }, ...]；成功resolve undefined，失敗印診斷輸出後reject(外來錯誤之連線憑證已遮罩)，令呼叫端(含未await之頂層腳本)可偵測。
+<p>各表以select取全部數據，寫入「模組載入時之工作目錄」(載入後改變cwd不影響)下之backup-時間-亂碼.json(時間為本機時區之17位數字YYYYMMDDHHmmssSSS，亂碼為8字元英數字，故同一時刻之多次備份各留一檔；依檔名排序即時間序，同一毫秒者除外)，內容為[{ name, data }, ...]；任一資料表之select不是resolve陣列者reject且不寫檔；檔案先寫暫存檔再就位，中途中止不會留下不完整之備份檔，寫檔失敗之錯誤為固定文字'failed to write backup file'並帶系統錯誤碼code；各表依序讀取，不是同一時點之快照；成功resolve undefined，失敗印診斷輸出後reject(外來錯誤之連線憑證已遮罩)，令呼叫端(含未await之頂層腳本)可偵測。
 診斷輸出依opt.bLog、opt.logDetail、opt.funLog(型別錯誤者忽略並用預設)，見README〈Diagnostic output〉。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="getDb.mjs.html">getDb.mjs</a>, <a href="getDb.mjs.html#line96">line 96</a>
+        <a href="getDb.mjs.html">getDb.mjs</a>, <a href="getDb.mjs.html#line82">line 82</a>
     </li></ul></dd>
     
 
@@ -292,7 +292,7 @@ let so = WServOrm(ds, WOrm, url, db, { funLog })</code></pre>
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>import getDb from 'w-serv-orm/src/getDb.mjs'await getDb.backup(woItems) //寫出./backup-時間.json</code></pre>
+    <pre class="prettyprint"><code>import getDb from 'w-serv-orm/src/getDb.mjs'await getDb.backup(woItems) //寫出./backup-時間-亂碼.json</code></pre>
 
 
 
@@ -395,7 +395,7 @@ let so = WServOrm(ds, WOrm, url, db, { funLog })</code></pre>
                 </td>
             
 
-            <td class="description last"><p>輸入設定物件，預設{}</p>
+            <td class="description last"><p>輸入設定物件，預設{}；須為一般物件，其他視為未給</p>
                 <h6>Properties</h6>
                 
 
@@ -458,7 +458,7 @@ let so = WServOrm(ds, WOrm, url, db, { funLog })</code></pre>
                 </td>
             
 
-            <td class="description last"><p>輸入是否輸出進度與完成訊息，預設true</p></td>
+            <td class="description last"><p>輸入是否輸出完成訊息，逐表之進度不受此選項控制，預設true</p></td>
         </tr>
 
     
@@ -537,6 +537,46 @@ let so = WServOrm(ds, WOrm, url, db, { funLog })</code></pre>
             
 
             <td class="description last"><p>輸入使用端提供之紀錄函式(label, safe, detail)，給予時診斷輸出只交給它</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入選項無效而取預設時是否提示布林值，預設false</p></td>
         </tr>
 
     
@@ -1776,14 +1816,14 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>離線產製測試資料(公開子模組，見README〈公開子模組〉)</p>
-<p>逐表(依ds之鍵序，一次一表)處理，任一表失敗即停止、之後之表不執行。預設mode為'funTestAndSave'：呼叫ds[表].funTestAndSave(woItems)；mode為'funTest'：呼叫ds[表].funTest(woItems)取資料列，經opt.hookFunTestData(rows)(同步，選用)轉換後交woItems[表].save(rows)，save回報失敗(逐筆或聚合ok為0)即拋Error，訊息起首為<code>failed to write test data into table[表名]: </code>；mode非此二值者同預設。
-使用端函數(funTestAndSave、funTest、hookFunTestData)與ORM拋出或reject之值為外來值，含連線憑證者轉出遮罩後之副本，見README〈對外錯誤值〉；診斷輸出依opt.bLog、opt.logDetail、opt.funLog(型別錯誤者忽略並用預設)，見README〈Diagnostic output〉。</p></li></ul></dd>
+<p>逐表(依ds之鍵序，一次一表)處理，任一表失敗即停止、之後之表不執行。預設mode為'funTestAndSave'：呼叫ds[表].funTestAndSave(woItems)；mode為'funTest'：呼叫ds[表].funTest(woItems)取資料列，經opt.hookFunTestData(rows)(選用，可為非同步)轉換後交woItems[表].save(rows)，save須回傳與rows等長之陣列且每一筆之ok為1，否則拋Error，訊息起首為<code>failed to write test data into table[表名]: </code>，其後列未確認成功之各筆(至多10筆並附總筆數，每筆含位置k、主鍵id與err，憑證已遮罩，id與err各至多1000字元)，回傳不是陣列者列其原文(無法序列化者為只含型別之固定字樣，如<code>&lt;cannot be serialized: object&gt;</code>)；save拋錯或reject者亦為此起首之Error，其後列原錯誤之訊息，原值(憑證已遮罩)在cause；mode非此二值者同預設。
+使用端函數(funTestAndSave、funTest、hookFunTestData)拋出或reject之值原樣轉出，含連線憑證者為遮罩後之副本，見README〈對外錯誤值〉；診斷輸出依opt.bLog、opt.logDetail、opt.funLog(型別錯誤者忽略並用預設)，見README〈Diagnostic output〉。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="genTestData.mjs.html">genTestData.mjs</a>, <a href="genTestData.mjs.html#line34">line 34</a>
+        <a href="genTestData.mjs.html">genTestData.mjs</a>, <a href="genTestData.mjs.html#line48">line 48</a>
     </li></ul></dd>
     
 
@@ -1969,7 +2009,7 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
                 </td>
             
 
-            <td class="description last"><p>輸入設定物件，預設{}</p>
+            <td class="description last"><p>輸入設定物件，預設{}；須為一般物件，其他視為未給</p>
                 <h6>Properties</h6>
                 
 
@@ -2070,7 +2110,7 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
                 </td>
             
 
-            <td class="description last"><p>輸入mode為'funTest'時轉換資料列之同步函數(rows)，預設無</p></td>
+            <td class="description last"><p>輸入mode為'funTest'時轉換資料列之函數(rows)，回傳轉換後之資料列或resolve為其之Promise，預設無</p></td>
         </tr>
 
     
@@ -2189,6 +2229,46 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
             
 
             <td class="description last"><p>輸入使用端提供之紀錄函式(label, safe, detail)，給予時診斷輸出只交給它</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入選項無效而取預設時是否提示布林值，預設false</p></td>
         </tr>
 
     
@@ -2409,6 +2489,166 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
 
     
 
+    <h4 class="name" id="getRowsExpect"><span class="type-signature"></span>getRowsExpect<span class="signature">(data)</span><span class="type-signature"> &rarr; {*}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>取得寫入前應有結果之各筆，供寫入後以getItemsFail判定</p>
+<p>須於呼叫ORM之前取得：ORM可能改動傳入者(例如逐筆取出而使陣列變空)，事後才取則應有筆數為0而當成全部成功。
+陣列依length逐一取出，不用展開或slice(兩者依陣列之迭代器與constructor，被覆寫時所得筆數可能少於實際)；非空物件為1筆；其餘(空物件、undefined等，ORM視為無效輸入)原樣回傳，getItemsFail視為0筆。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="isOrmFail.mjs.html">isOrmFail.mjs</a>, <a href="isOrmFail.mjs.html#line49">line 49</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>data</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">*</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入即將交給ORM之數據物件或陣列</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳各筆數據陣列，元素為原參照；非陣列且非有效物件者原樣回傳</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">*</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="isBaselineValid"><span class="type-signature"></span>isBaselineValid<span class="signature">(baseline)</span><span class="type-signature"> &rarr; {Boolean}</span></h4>
 
     
@@ -2579,19 +2819,22 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>判斷ORM寫入類函數(insert、save、del、delAll)之回傳結果是否回報失敗</p>
-<p>依w-orm系列規格，insert與delAll回傳聚合物件且ok恆為1，save與del回傳逐筆陣列，錯誤皆整批reject；單筆失敗者(save、del)於該筆以ok為0回報。
-本函數不論函數與形狀一律判讀：回傳為聚合物件(非null、非陣列之物件)而ok為0者(ORM違約或他種後端)視為失敗；
-回傳為逐筆陣列而任一筆ok為0者(同getItemsFail之判讀)視為失敗。
-其餘(undefined、null、無ok鍵之物件、空陣列、元素皆ok非0或非物件之陣列、ok為1含略過既有主鍵或未命中之n為0)不視為失敗，維持舊行為。
+    <dd class="tag-description"><ul class="dummy"><li><p>判斷ORM寫入類函數(insert、delAll)之回傳結果是否為失敗(沒有明確回報成功)</p>
+<p>依w-orm系列規格，insert與delAll回傳聚合物件且ok為1，錯誤皆整批reject，故只有下列兩者算成功，其餘一律視為失敗，因無法確認已寫入：</p>
+<ol>
+<li>物件(非null、非陣列)而ok為數字1，其餘鍵不看(略過既有主鍵或條件無命中者之n為0，仍為成功)；</li>
+<li>非空陣列而每一筆皆為ok為數字1之物件(非insert與delAll之規格形狀，他種後端可能如此回傳)。
+視為失敗者含undefined、null、原始值、函數、無ok鍵之物件、ok為0或其他值或型別(true、'1')者、空陣列，以及任一筆不符第2點之陣列(含空洞)。
+逐筆函數(save、del)須知道是哪一筆失敗，改以w-data-collector之getItemsFail依輸入之筆數逐筆判定，不用本函數。
 讀取函數(select)之回傳為數據列，列內欄位可能名為ok，不得以本函數判讀。
-供procOrm之寫入類各模式、mix之各步驟、備份還原與測試數據寫入共用。</p></li></ul></dd>
+供procOrm之insert、delAll、mix之新增，以及備份還原共用。診斷摘要(getDiagBrief.mjs之getBriefResult)之判準須與本函數一致。</li>
+</ol></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="isOrmFail.mjs.html">isOrmFail.mjs</a>, <a href="isOrmFail.mjs.html#line18">line 18</a>
+        <a href="isOrmFail.mjs.html">isOrmFail.mjs</a>, <a href="isOrmFail.mjs.html#line24">line 24</a>
     </li></ul></dd>
     
 
@@ -2706,7 +2949,7 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
 
         
 <div class="param-desc">
-    <p>回傳是否回報失敗</p>
+    <p>回傳是否為失敗</p>
 </div>
 
 
@@ -2929,14 +3172,15 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>由備份檔以insert還原各資料表(公開子模組，見README〈公開子模組〉)</p>
-<p>參數順序(woItems, fp, opt)與WServOrm實例上之recover(fp, woItems, genModels, needCreateStorage)不同。逐表寫入，主鍵已存在者略過，故資料表須先清空；備份檔不存在或內容無效(須為非空陣列且各筆之name為woItems內之資料表)於任何寫入之前reject；中途失敗(含insert回報ok為0，見README〈Rows〉)於該表停止，先前之表已寫入、之後之表不寫入。
-關聯資料庫(opt.bRela為true)須提供opt.ds與opt.genModelsByTabs以產生model，缺則於任何寫入之前reject。診斷輸出依opt.bLog、opt.logDetail、opt.funLog(型別錯誤者忽略並用預設)，見README〈Diagnostic output〉。</p></li></ul></dd>
+<p>參數順序(woItems, fp, opt)與WServOrm實例上之recover(fp, woItems, genModels, needCreateStorage)不同。逐表寫入，主鍵已存在者略過，故資料表須先清空；備份檔不存在、讀取失敗(錯誤為固定文字'failed to read backup file'並帶系統錯誤碼code)或內容無效(須為非空陣列，且各筆之name為woItems內之資料表、data為陣列，空陣列為空表)於任何寫入之前reject；寫入中途失敗於該表停止，先前之表已寫入、之後之表不寫入，所拋Error之訊息列出失敗之表、原因與先前已寫入之表(沒有者不列)：insert沒有明確回報ok為1、拋錯或reject者為<code>failed to recover data into table[表名]: </code>起首，建表(createStorage)失敗者為<code>failed to create storage for table[表名]: </code>起首，ORM拋出或reject之原值(憑證已遮罩)在cause，見README〈Rows〉。
+opt決定是否建表與寫入範圍，故給了(非undefined、null)而不是一般物件者(類別實例、以原型繼承之選項、陣列等)不視為未給，於讀檔與任何寫入之前reject 'invalid opt: must be a plain object'；opt.bRela決定是否建表，給了而不是布林者同樣於讀檔與任何寫入之前reject 'invalid opt.bRela: must be a boolean'。
+關聯資料庫(opt.bRela為true)須提供opt.ds與opt.genModelsByTabs以產生model，缺則於任何寫入之前reject；genModelsByTabs可為非同步，完成後才寫入各表，其拋錯或reject者不寫入任何一表並reject該值；opt.fdModels為寫入目標，給了而無效者於讀檔與任何寫入之前reject。診斷輸出依opt.bLog、opt.logDetail、opt.funLog(型別錯誤者忽略並用預設)，見README〈Diagnostic output〉。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="getDb.mjs.html">getDb.mjs</a>, <a href="getDb.mjs.html#line170">line 170</a>
+        <a href="getDb.mjs.html">getDb.mjs</a>, <a href="getDb.mjs.html#line153">line 153</a>
     </li></ul></dd>
     
 
@@ -2983,7 +3227,7 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>import getDb from 'w-serv-orm/src/getDb.mjs'await getDb.recover(woItems, './backup-20260101T000000.json')</code></pre>
+    <pre class="prettyprint"><code>import getDb from 'w-serv-orm/src/getDb.mjs'await getDb.recover(woItems, './backup-20260101000000000-aB3dE5fG.json')</code></pre>
 
 
 
@@ -3122,7 +3366,7 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
                 </td>
             
 
-            <td class="description last"><p>輸入設定物件，預設{}</p>
+            <td class="description last"><p>輸入設定物件，須為一般物件，給了而不是者reject，預設{}</p>
                 <h6>Properties</h6>
                 
 
@@ -3185,7 +3429,7 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
                 </td>
             
 
-            <td class="description last"><p>輸入是否為關聯資料庫，預設false</p></td>
+            <td class="description last"><p>輸入是否為關聯資料庫，給了而不是布林者reject，預設false</p></td>
         </tr>
 
     
@@ -3261,7 +3505,7 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
                 </td>
             
 
-            <td class="description last"><p>輸入依資料表設定產生model之函數(fd, tabs)，bRela為true時必給</p></td>
+            <td class="description last"><p>輸入依資料表設定產生model之函數(fd, tabs)，可回傳Promise，bRela為true時必給</p></td>
         </tr>
 
     
@@ -3301,7 +3545,7 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
                 </td>
             
 
-            <td class="description last"><p>輸入model輸出資料夾，預設'./models'</p></td>
+            <td class="description last"><p>輸入model輸出資料夾，非空字串，給了而無效者reject，bRela為true時才讀取，預設'./models'</p></td>
         </tr>
 
     
@@ -3341,7 +3585,7 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
                 </td>
             
 
-            <td class="description last"><p>輸入是否輸出進度與完成訊息，預設true</p></td>
+            <td class="description last"><p>輸入是否輸出資料表名單(bRela為true時)與完成訊息，逐表之進度不受此選項控制，預設true</p></td>
         </tr>
 
     
@@ -3423,6 +3667,46 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
         </tr>
 
     
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入選項無效而取預設時是否提示布林值，預設false</p></td>
+        </tr>
+
+    
     </tbody>
 </table>
 
@@ -3494,7 +3778,7 @@ rowsNow 內之主鍵缺漏或重複拋 key 為 'rowsInvalid' 之Error(庫內資�
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 23 2026 20:26:42 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 25 2026 19:40:17 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
