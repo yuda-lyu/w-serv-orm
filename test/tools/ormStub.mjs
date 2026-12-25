@@ -35,6 +35,7 @@ function createStub() {
     return {
         WOrmStub,
         calls,
+        plan,
         reset: () => {
             calls.length = 0
             for (let k of Object.keys(plan)) {

@@ -1,33 +1,73 @@
 import iseobj from 'wsemi/src/iseobj.mjs'
-import pmSeries from 'wsemi/src/pmSeries.mjs'
+import pmTimeout from 'wsemi/src/pmTimeout.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
-import getTrace from 'wsemi/src/getTrace.mjs'
+import isstr from 'wsemi/src/isstr.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import checkOptRemoved from './checkOptRemoved.mjs'
+import { getBriefType } from './getDiagBrief.mjs'
 import { getOptProc } from './getMapOrm.mjs'
 
 
-//GUARD_MSGS, addFunCheck註冊非函數時守門函數之固定詞彙reject(typeof之全部結果), 不經遮罩(R-DIAG-01)
-const GUARD_MSGS = ['undefined', 'object', 'boolean', 'number', 'bigint', 'string', 'symbol', 'function'].map((t) => `addFunCheck needs a function, but got ${t}`)
+function getMsgNotFun(name, type) {
+    //註冊非函數之訊息, type為該值之typeof
+    return `${name} needs a function, but got ${type}`
+}
+
+
+function getMsgOnTrace(name) {
+    //註冊時仍給opt.onTrace(已移除)之訊息
+    return `invalid opt.onTrace of ${name}: must be removed, functions take effect immediately`
+}
+
+
+//GUARD_MSGS, addFunCheck註冊失敗時守門函數之固定詞彙reject(非函數者為typeof之全部結果), 不經遮罩(R-DIAG-01)
+const GUARD_MSGS = [
+    ...['undefined', 'object', 'boolean', 'number', 'bigint', 'string', 'symbol'].map((type) => getMsgNotFun('addFunCheck', type)),
+    getMsgOnTrace('addFunCheck'),
+]
 
 
 function extErr(st, err) {
     //擴充函數(使用端回呼)拋出或reject之值為外來值, 經本實例之diag.err移除連線憑證後轉出(無應處理者為原值, 身分不變); 守門函數之固定詞彙原樣; 未給diag者(直接使用getProc)原樣
-    if (st.diag === null || (typeof err === 'string' && GUARD_MSGS.indexOf(err) >= 0)) {
+    if (st.diag === null || (isstr(err) && GUARD_MSGS.indexOf(err) >= 0)) {
         return err
     }
     return st.diag.err(err)
 }
 
 
-function addFun(fs, f, name, hook, useGuard, opt) {
-    //由外部添加擴充函數至該實例之陣列
-    //延後1ms生效係沿用既有之生效時序: 原為避開模組層陣列於循環引用時之「Cannot access before initialization」,
-    //改為各實例狀態後該原因已不成立, 惟使用端之啟動流程可能依賴此時序, 故保留
+function hasOnTrace(opt) {
+    //註冊時是否仍給已移除之opt.onTrace; opt只在為一般物件時看: 以Array.prototype.forEach等註冊者第2參數為索引
+    //無從得知者(opt無法判型、讀取onTrace拋錯)一律視為仍給: 讀取時之錯誤不得外流, 亦不得使addFun中途離開而沒有留下守門函數
+    let kind = getOptReader('w-serv-orm getProc', opt).opt
+    if (kind !== 'object') {
+        return kind === 'unreadable'
+    }
+    try {
+        let v = opt.onTrace //只讀一次
+        return v !== undefined && v !== null
+    }
+    catch (err) {
+        return true
+    }
+}
 
-    //check, 非函數於註冊時即拋錯; useGuard(check用)另推入恆reject之守門函數, 令拋錯被呼叫端攔下時該實例仍維持fail-closed
-    //註冊時拋錯屬建構期錯誤故為Error; 守門函數於procOrm內reject, 與procOrm其餘拒絕一致為字串
+
+function addFun(fs, f, name, useGuard, opt) {
+    //由外部添加擴充函數至該實例之陣列, 本函數返回時即生效(R-HOOK-01 規則2)
+
+    //msg, 註冊失敗之訊息: 非函數, 或仍給已移除之opt.onTrace(使用端會永遠等不到其通知, 故拋錯而不靜默忽略; R-COMPAT-01 規則3)
+    let msg = null
     if (!isfun(f)) {
-        let msg = `${name} needs a function, but got ${typeof f}`
+        msg = getMsgNotFun(name, typeof f)
+    }
+    else if (hasOnTrace(opt)) {
+        msg = getMsgOnTrace(name)
+    }
+
+    //check, 於註冊時即拋錯; useGuard(check用)另推入恆reject之守門函數, 令拋錯被呼叫端攔下時該實例仍維持fail-closed
+    //註冊時拋錯屬建構期錯誤故為Error; 守門函數於procOrm內reject, 與procOrm其餘拒絕一致為字串
+    if (msg !== null) {
         if (useGuard) {
             fs.push(() => {
                 return Promise.reject(msg)
@@ -36,17 +76,45 @@ function addFun(fs, f, name, hook, useGuard, opt) {
         throw new Error(msg)
     }
 
-    //opt.onTrace, 觀察回調(R-TRACE-01, 見規則帳本): 於擴充函數實際生效(推入陣列)當下同步通知, 供測試與使用端以事件而非等待毫秒同步; 未給時trace為null, 不組事件物件
-    //取回調放在函數檢查之後, 使無效函數之拋錯與守門行為不受opt影響
-    let trace = getTrace(opt)
+    fs.push(f)
+}
 
-    setTimeout(() => {
-        fs.push(f)
-        if (trace) {
-            trace('active', { hook, n: fs.length })
+
+async function runCheck(st, f, params) {
+    //執行一個擴充檢查: 等候後恰為true才放行, 其他任何值與逾時一律reject 'permission denied', 檢查函數自己拋出或reject之值則照舊轉出(R-HOOK-01 規則3)
+    //時限只能停止等候: 無法中斷同步執行中之函數, 逾時後檢查函數仍在執行, 其後之結果捨棄
+
+    //late, 以觀察回調分辨「逾時」與「檢查函數自己reject帶code為TIMEOUT之錯誤」
+    let late = false
+    let ret
+    try {
+        ret = await pmTimeout((async () => f(params))(), st.checkTimeoutMs, {
+            onTrace: (e) => {
+                if (e.type === 'timeout') {
+                    late = true
+                }
+            },
+        })
+    }
+    catch (err) {
+        if (!late) {
+            throw extErr(st, err)
         }
-    }, 1)
+    }
+    if (ret === true) {
+        return
+    }
 
+    //標籤不含woName: 此時表名尚未驗證, 為呼叫端之輸入
+    if (st.diag !== null) {
+        if (late) {
+            st.diag('addFunCheck timeout', { reason: 'timeout' })
+        }
+        else {
+            st.diag('addFunCheck denied', { reason: 'result is not true', ...getBriefType(ret) }, () => ret)
+        }
+    }
+    return Promise.reject('permission denied')
 }
 
 
@@ -62,14 +130,9 @@ async function procOrm(st, userId, woName, mode, input, opt) {
         return Promise.reject(optProc.err)
     }
 
-    //funChecks, 擴充檢查, 提供給各 mOrm[OOO].mjs 檢查; 其reject經extErr
-    try {
-        await pmSeries(st.funChecks, (v) => {
-            return v({ woName, userId, mode, input })
-        })
-    }
-    catch (err) {
-        throw extErr(st, err)
+    //funChecks, 擴充檢查, 提供給各 mOrm[OOO].mjs 檢查; 逐一執行, 任一不通過即停止; 迭代前先取快照, 呼叫進行中註冊者不套用於本次呼叫
+    for (let f of [...st.funChecks]) {
+        await runCheck(st, f, { woName, userId, mode, input })
     }
 
     //funPreProcessing, 擴充前處理input, 提供給各 mOrm[OOO].mjs 前處理
@@ -109,7 +172,7 @@ async function procOrm(st, userId, woName, mode, input, opt) {
 
 
 function getProc(mapOrm, opt = {}, diag = undefined) {
-    //mapOrm為getMapOrm之回傳函數, opt目前無設定鍵, 只檢查已移除之設定, 檢查與WServOrm一致; 本檔為內部檔, 不屬公開子模組(README〈公開子模組〉): 下游測試組真實procOrm請傳替身WOrm給WServOrm, 探測已移除之設定請用checkOptRemoved
+    //mapOrm為getMapOrm之回傳函數, opt讀checkTimeoutMs(擴充檢查之時限), 並檢查已移除之設定, 檢查與WServOrm一致; 本檔為內部檔, 不屬公開子模組(README〈公開子模組〉): 下游測試組真實procOrm請傳替身WOrm給WServOrm, 探測已移除之設定請用checkOptRemoved
     //diag(選用, 內部)為WServOrm實例之診斷出口, 擴充函數之reject經其diag.err(R-DIAG-01); 未給者原樣轉出
     //建構期之錯誤一律為Error, 與procOrm之字串reject區隔
 
@@ -121,11 +184,16 @@ function getProc(mapOrm, opt = {}, diag = undefined) {
         throw new Error(`invalid mapOrm`)
     }
 
+    //checkTimeoutMs, 每個擴充檢查各自之時限毫秒
+    let rd = getOptReader('w-serv-orm getProc', opt)
+    let checkTimeoutMs = rd.int('checkTimeoutMs', 10000, { use: 'timer', min: 1 }, 'an integer from 1 to 2147483647')
+
     //st, 各實例之狀態, 每次呼叫各自建立, 令同一行程內之多個實例互不干擾
     let st = {
         funChecks: [],
         funPreProcessing: [],
         funPostProcessing: [],
+        checkTimeoutMs,
         mapOrm,
         diag: isfun(diag) ? diag : null,
     }
@@ -134,15 +202,15 @@ function getProc(mapOrm, opt = {}, diag = undefined) {
     return {
         addFunCheck: (f, opt) => {
             //由外部添加擴充檢查函數
-            addFun(st.funChecks, f, 'addFunCheck', 'check', true, opt)
+            addFun(st.funChecks, f, 'addFunCheck', true, opt)
         },
         addFunPreProcessing: (f, opt) => {
             //由外部添加擴充前處理函數
-            addFun(st.funPreProcessing, f, 'addFunPreProcessing', 'preProcessing', false, opt)
+            addFun(st.funPreProcessing, f, 'addFunPreProcessing', false, opt)
         },
         addFunPostProcessing: (f, opt) => {
             //由外部添加擴充後置處理函數
-            addFun(st.funPostProcessing, f, 'addFunPostProcessing', 'postProcessing', false, opt)
+            addFun(st.funPostProcessing, f, 'addFunPostProcessing', false, opt)
         },
         procOrm: async (userId, woName, mode, input, opt) => {
             return procOrm(st, userId, woName, mode, input, opt)

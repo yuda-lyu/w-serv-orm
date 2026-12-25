@@ -13,10 +13,9 @@ import isearr from 'wsemi/src/isearr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import isnum from 'wsemi/src/isnum.mjs'
 import clearXSS from 'wsemi/src/clearXSS.mjs'
 import getItemsFail from 'w-data-collector/src/getItemsFail.mjs'
-import isOrmFail from './isOrmFail.mjs'
+import isOrmFail, { getRowsExpect } from './isOrmFail.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import { genDiag, getBriefFails, getBriefResult, getBriefType } from './getDiagBrief.mjs'
 
@@ -27,21 +26,16 @@ const MODES_PROC = ['select', 'insert', 'save', 'del', 'delAll', 'mix']
 
 function getMsgFail(msg, fails) {
     //前端訊息僅列出失敗筆, 錯誤原文另由診斷輸出(diag, 預設只列筆數與位置, 見R-DIAG-01)輸出, 與既有整批錯誤之處理一致
-    //有效主鍵(非空字串或數字)列為id[...], 否則列其於輸入內之位置, 失敗筆數過多時僅列前nShow筆並附總筆數
+    //一律列其於輸入內之位置而不回顯主鍵(主鍵可為信箱等識別值, 只在診斷輸出之細節), 失敗筆數過多時僅列前nShow筆並附總筆數
     //呼叫端給予位置標籤ref者(如mix同鍵之add[0])原樣列出
-    //主鍵超過nIdMax字元者截斷顯示(LMDB逐筆失敗常因主鍵超長, 故兩者常同時出現), log仍保留全文
 
-    //nShow, nIdMax
+    //nShow
     let nShow = 10
-    let nIdMax = 100
 
     //ss
     let ss = map(take(fails, nShow), (v) => {
         if (isestr(v.ref)) {
             return v.ref
-        }
-        if (isestr(v.id) || isnum(v.id)) {
-            return `id[${truncate(String(v.id), { length: nIdMax, omission: '…' })}]`
         }
         return `data[${v.k}]`
     })
@@ -1154,6 +1148,17 @@ function adjustData(ds, woName, userId, data, mode = 'save', keepUserId = false,
 }
 
 
+async function callOrm(fn) {
+    //mix各步驟之ORM呼叫: 同步拋錯(自製之ORM不是async)亦成為reject, 與ORM自身reject者走同一條失敗路徑, 訊息才會併入先前步驟之逐筆失敗(R-PERITEM-01 規則3)
+    //回傳沒有catch者(不是Promise, 不合w-orm系列規格)亦為該步驟失敗, 不當成功而執行後續步驟
+    let pm = fn()
+    if (!isfun(get(pm, 'catch'))) {
+        throw new Error('invalid result of ORM function, need a Promise')
+    }
+    return pm
+}
+
+
 async function mapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
     //邊界保證(R-ERR-01 規則5): execMapOrm之檢查、轉型與ORM呼叫階段, 非字串之例外(RangeError、使用端物件之Proxy陷阱/toString拋錯、woItems之非ORM值等)
     //一律診斷輸出(預設只列錯誤類別, 原文為細節)後以固定字串reject, 不轉出例外物件與其拋出之值; 字串(各處之固定訊息)原樣轉出
@@ -1193,9 +1198,10 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
     //wo, woName須為woItems之自有字串屬性(R-INPUT-01 規則5)
     let wo = getOwnItem(woItems, woName)
 
-    //check, 訊息回顯字串之woName為既有慣例(R-MSG-01 其他已知限制), 非字串者不回顯
+    //check, 訊息為固定文字, 不回顯woName(呼叫端之輸入), 其值只在診斷輸出之細節
     if (wo === null) {
-        return Promise.reject(`can not find table[${typeof woName === 'string' ? woName : ''}] in ORM`)
+        diag('procOrm invalid table', getBriefType(woName), () => woName)
+        return Promise.reject('can not find table in ORM')
     }
 
     //idCast, 主鍵之有限數字以其字串形式處置(R-ID-02), 寫入、刪除與查詢條件共用同一判定
@@ -1230,9 +1236,6 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
 
     }
     else if (mode === 'insert' || mode === 'save') {
-
-        //inputOrig, 呼叫端原輸入, 逐筆失敗之訊息以呼叫端視角列出(本套件補出之主鍵只寫於複本, reject時呼叫端未曾取得)
-        let inputOrig = input
 
         //msgMode
         let msgMode = mode === 'insert' ? 'failed to insert data' : 'failed to save data'
@@ -1306,6 +1309,9 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
             }
         }
 
+        //rows, 應有結果之各筆, 於交給ORM之前取得(ORM可能改動傳入之陣列)
+        let rows = getRowsExpect(input)
+
         //save
         if (mode === 'insert') {
             r = await wo.insert(input)
@@ -1328,24 +1334,26 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
             return Promise.reject(err)
         }
 
-        //check, insert之錯誤皆屬整批性而reject, 其回傳為聚合物件且ok恆為1; 聚合結果ok為0或逐筆陣列任一筆ok為0者(ORM違約, 見isOrmFail)視為失敗, 不可回成功, 以固定字串整批reject
+        //check, insert之錯誤皆屬整批性而reject, 其回傳為聚合物件且ok恆為1; 沒有明確回報ok為1者(見isOrmFail)視為失敗, 不可回成功, 以固定字串整批reject
         if (mode === 'insert' && isOrmFail(r)) {
             diag(`${woName}.insert fail`, getBriefResult(r), () => r)
             return Promise.reject('failed to insert data')
         }
 
-        //check, save單筆失敗時整批仍resolve並以該筆ok為0回報, 須逐筆檢查
+        //check, save之回傳為與輸入等長之逐筆陣列, 單筆失敗時整批仍resolve並以該筆ok為0回報
         if (mode === 'save') {
-            let fails = getItemsFail(r, input)
-            if (size(fails) > 0) {
-                diag(`${woName}.save fail`, getBriefFails(fails), () => fails)
-                return Promise.reject(getMsgFail('failed to save data', getItemsFail(r, inputOrig)))
-            }
 
-            //check, 回傳聚合物件而ok為0(非契約形狀)者無從逐筆列出, 仍視為失敗, 固定字串reject(R-ORM-RESULT-01); 陣列形之失敗已於上方列出
-            if (isOrmFail(r)) {
+            //check, 不是陣列者無從確認任何一筆, 以固定字串reject(R-ORM-RESULT-01)
+            if (!isArr(r)) {
                 diag(`${woName}.save fail`, getBriefResult(r), () => r)
                 return Promise.reject('failed to save data')
+            }
+
+            //check, 逐筆檢查, 沒有明確回報ok為1者(含少一筆)皆列為失敗
+            let fails = getItemsFail(r, rows)
+            if (size(fails) > 0) {
+                diag(`${woName}.save fail`, getBriefFails(fails), () => fails)
+                return Promise.reject(getMsgFail('failed to save data', fails))
             }
 
             //check, 只改不增者之事後偵測: 逐筆n為0表檢查後、寫入前該列被他方刪除(表鎖紀律被破壞), 已寫入之筆無從回復, 仍回報rowNotFound
@@ -1357,7 +1365,7 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
 
         //僅回傳id避免大量數據時造成負擔
         if (isarr(input)) {
-            r = map(input, (v) => {
+            r = map(rows, (v) => {
                 return { id: v.id }
             })
         }
@@ -1406,6 +1414,9 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
             }
         }
 
+        //rows, 應有結果之各筆, 於交給ORM之前取得(ORM可能改動傳入之陣列); 單一物件為呼叫端之物件(可能為Proxy), 於刪除之前不讀取
+        let rows = isArr(input) ? getRowsExpect(input) : input
+
         //del
         r = await wo.del(input)
             .catch((msg) => {
@@ -1413,17 +1424,18 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
                 err = 'failed to delete data'
             })
 
-        //check, 單筆失敗時整批仍resolve並以該筆ok為0回報, 須逐筆檢查
+        //check, 同save: 不是陣列者以固定字串reject, 陣列者逐筆檢查(R-ORM-RESULT-01)
         if (!isestr(err)) {
-            let fails = getItemsFail(r, input)
-            if (size(fails) > 0) {
-                diag(`${woName}.del fail`, getBriefFails(fails), () => fails)
-                err = getMsgFail('failed to delete data', fails)
-            }
-            else if (isOrmFail(r)) {
-                //回傳聚合物件而ok為0(非契約形狀)者無從逐筆列出, 仍視為失敗, 固定字串(R-ORM-RESULT-01)
+            if (!isArr(r)) {
                 diag(`${woName}.del fail`, getBriefResult(r), () => r)
                 err = 'failed to delete data'
+            }
+            else {
+                let fails = getItemsFail(r, rows)
+                if (size(fails) > 0) {
+                    diag(`${woName}.del fail`, getBriefFails(fails), () => fails)
+                    err = getMsgFail('failed to delete data', fails)
+                }
             }
         }
 
@@ -1450,7 +1462,7 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
                 err = 'failed to delete data'
             })
 
-        //check, delAll契約為聚合物件且ok恆為1(錯誤皆整批reject); ok為0或逐筆陣列任一筆ok為0者(ORM違約, 見isOrmFail)視為失敗, 不可回成功(R-ORM-RESULT-01)
+        //check, delAll契約為聚合物件且ok恆為1(錯誤皆整批reject); 沒有明確回報ok為1者(見isOrmFail)視為失敗, 不可回成功(R-ORM-RESULT-01)
         if (!isestr(err) && isOrmFail(r)) {
             diag(`${woName}.delAll fail`, getBriefResult(r), () => r)
             err = 'failed to delete data'
@@ -1576,6 +1588,9 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
         //msgsFail, 逐筆失敗僅影響該筆, 不中斷後續步驟, 待全部步驟完成後一併reject; 整批性錯誤則仍立即reject
         let msgsFail = []
 
+        //rejectStep, 步驟整批失敗而立即reject, 訊息併入先前步驟已累積之逐筆失敗(次序同步驟): 只報本步驟會使呼叫端誤以為先前步驟皆已完成
+        let rejectStep = (msg) => Promise.reject(join([...msgsFail, msg], '; '))
+
         //diff之adjustData提前於任何ORM呼叫之前(取得清除後之深複本): 後端於del步驟會讀取del列(可能執行其上之使用端程式), 其副作用不得改動尚未寫入之diff(外審 sol F03)
         //add之adjustData原即於第一個ORM呼叫之前; 整批性之adjust失敗亦因而不致發生於add、del已寫入之後
         let diffAdj = null
@@ -1605,8 +1620,11 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
                 return Promise.reject(err)
             }
 
+            //rows, 應有結果之各筆, 於交給ORM之前取得(ORM可能改動傳入之陣列)
+            let rows = getRowsExpect(add)
+
             //insert
-            let rsAdd = await wo.insert(add)
+            let rsAdd = await callOrm(() => wo.insert(add))
                 .catch((msg) => {
                     diag(`${woName}.insert catch`, diag.brief(msg), () => msg)
                     err = 'failed to insert data'
@@ -1614,17 +1632,17 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
 
             //check
             if (isestr(err)) {
-                return Promise.reject(err)
+                return rejectStep(err)
             }
 
             //check, 同單獨insert, 回報失敗者(isOrmFail)視為整批性失敗, 立即reject, 後續步驟不執行
             if (isOrmFail(rsAdd)) {
                 diag(`${woName}.insert fail`, getBriefResult(rsAdd), () => rsAdd)
-                return Promise.reject('failed to insert data')
+                return rejectStep('failed to insert data')
             }
 
             //r
-            rt = map(add, (v) => {
+            rt = map(rows, (v) => {
                 return { id: v.id } //僅回傳id避免大量數據時造成負擔
             })
             r = [...r, ...rt]
@@ -1633,8 +1651,11 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
         let del = get(input, 'del', [])
         if (size(del) > 0) {
 
+            //rows, 同上
+            let rows = getRowsExpect(del)
+
             //del
-            let rs = await wo.del(del)
+            let rs = await callOrm(() => wo.del(del))
                 .catch((msg) => {
                     diag(`${woName}.del catch`, diag.brief(msg), () => msg)
                     err = 'failed to delete data'
@@ -1642,23 +1663,24 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
 
             //check
             if (isestr(err)) {
-                return Promise.reject(err)
+                return rejectStep(err)
             }
 
-            //check, 單筆失敗時整批仍resolve並以該筆ok為0回報, 須逐筆檢查
-            let fails = getItemsFail(rs, del)
+            //check, 不是陣列者無從確認任何一筆, 視為該步驟整批性失敗, 立即reject, 後續步驟不執行(R-ORM-RESULT-01)
+            if (!isArr(rs)) {
+                diag(`${woName}.del fail`, getBriefResult(rs), () => rs)
+                return rejectStep('failed to delete data')
+            }
+
+            //check, 逐筆檢查, 沒有明確回報ok為1者(含少一筆)皆列為失敗, 不中斷後續步驟
+            let fails = getItemsFail(rs, rows)
             if (size(fails) > 0) {
                 diag(`${woName}.del fail`, getBriefFails(fails), () => fails)
                 msgsFail.push(getMsgFail('failed to delete data', fails))
             }
-            else if (isOrmFail(rs)) {
-                //回傳聚合物件而ok為0(非契約形狀)者無從逐筆列出, 視為該步驟整批性失敗, 立即reject, 後續步驟不執行(R-ORM-RESULT-01)
-                diag(`${woName}.del fail`, getBriefResult(rs), () => rs)
-                return Promise.reject('failed to delete data')
-            }
 
             //r
-            rt = map(del, (v) => {
+            rt = map(rows, (v) => {
                 return { id: v.id } //僅回傳id避免大量數據時造成負擔
             })
             r = [...r, ...rt]
@@ -1667,14 +1689,14 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
         let diff = get(input, 'diff', [])
         if (size(diff) > 0) {
 
-            //diffOrig, 呼叫端原輸入, 逐筆失敗之訊息以呼叫端視角列出
-            let diffOrig = diff
-
             //adjustData已於上方提前完成
             diff = diffAdj
 
+            //rows, 同上
+            let rows = getRowsExpect(diff)
+
             //save
-            let rs = await wo.save(diff)
+            let rs = await callOrm(() => wo.save(diff))
                 .catch((msg) => {
                     diag(`${woName}.save catch`, diag.brief(msg), () => msg)
                     err = 'failed to update data'
@@ -1682,23 +1704,24 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
 
             //check
             if (isestr(err)) {
-                return Promise.reject(err)
+                return rejectStep(err)
             }
 
-            //check, 單筆失敗時整批仍resolve並以該筆ok為0回報, 須逐筆檢查
-            let fails = getItemsFail(rs, diff)
+            //check, 同上, 不是陣列者立即reject(R-ORM-RESULT-01)
+            if (!isArr(rs)) {
+                diag(`${woName}.save fail`, getBriefResult(rs), () => rs)
+                return rejectStep('failed to update data')
+            }
+
+            //check, 同上, 逐筆檢查
+            let fails = getItemsFail(rs, rows)
             if (size(fails) > 0) {
                 diag(`${woName}.save fail`, getBriefFails(fails), () => fails)
-                msgsFail.push(getMsgFail('failed to update data', getItemsFail(rs, diffOrig)))
-            }
-            else if (isOrmFail(rs)) {
-                //同上, 回傳聚合物件而ok為0(非契約形狀)者立即reject(R-ORM-RESULT-01)
-                diag(`${woName}.save fail`, getBriefResult(rs), () => rs)
-                return Promise.reject('failed to update data')
+                msgsFail.push(getMsgFail('failed to update data', fails))
             }
 
             //r
-            rt = map(diff, (v) => {
+            rt = map(rows, (v) => {
                 return { id: v.id } //僅回傳id避免大量數據時造成負擔
             })
             r = [...r, ...rt]
@@ -1712,7 +1735,9 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
         //console.log('mix r', r)
     }
     else {
-        err = `invalid mode: ${mode}`
+        //訊息為固定文字, 不回顯mode(呼叫端之輸入), 其值只在診斷輸出之細節
+        diag('procOrm invalid mode', getBriefType(mode), () => mode)
+        err = 'invalid mode: must be select, insert, save, del, delAll or mix'
     }
 
     //check

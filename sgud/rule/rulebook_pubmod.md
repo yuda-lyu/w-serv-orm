@@ -4,7 +4,7 @@
 
 ## R-PUBMOD-01 下游深層匯入只限 README〈公開子模組〉公開表所列之檔; 清單之單一來源為該表, 以測試與 `src/*.mjs` 比對
 
-- **來源**: 主控排程第 202 項(2026-10-31): 下游 w-web-task、w-web-sso、w-web-api、w-web-perm 深層匯入本套件之非公開內部檔,各自以例外登錄容忍(w-web-perm `KNOWN_DEEP`、w-web-sso 之 `EXCEPT_PROD` 與內部檔列、w-web-task `EXCEPT`、w-web-api `ALLOWED` 之「既有」列).跨套件規格 `C:\opensrcOper\dspec\輸入參數之檢測機制.md`(草稿;`checkOptRemoved` 即「V7 已移除之鍵」之檢查).
+- **來源**: 主控排程第 202 項(2026-10-31): 下游 w-web-task、w-web-sso、w-web-api、w-web-perm 深層匯入本套件之非公開內部檔,各自以例外登錄容忍(w-web-perm `KNOWN_DEEP`、w-web-sso 之 `EXCEPT_PROD` 與內部檔列、w-web-task `EXCEPT`、w-web-api `ALLOWED` 之「既有」列).跨套件規格為主控 dspec `輸入參數之檢測機制.md`(草稿;`checkOptRemoved` 即「V7 已移除之鍵」之檢查).
 - 狀態: 已套(2026-10-31 pubmod-servorm,未提交、未發布;`package.json` 版本 1.1.23 未動).
 - **規則**:
   1. 下游對本套件之深層匯入(`w-serv-orm/src/<檔>.mjs`)只限 README〈公開子模組〉之公開表所列之檔: `WServOrm.mjs`(主入口)、`baseline.mjs`、`safeKeys.mjs`、`checkOptRemoved.mjs`、`getDb.mjs`、`genTestData.mjs`.其餘 `src/*.mjs` 為內部檔(README 內部檔表逐檔寫理由),不保證穩定,改動不列入 Breaking changes.
@@ -12,10 +12,10 @@
   3. **升格判準**(升為公開須同時成立): (a) 出貨碼或維運腳本有正當需求(非僅測試為觀察內部); (b) 無等價之公開 API; (c) 簽名可承諾穩定(不含內部參數,如 `diag`); (d) 有契約案(行為符合 README 所載之承諾).**僅測試為組裝或觀察內部而匯入者**: 先判是否有公開路徑,有則改走公開 API,不升格.
   4. **穩定性承諾**: 匯出名稱、參數、回傳值與錯誤語意不變,須改動時先列入 README〈Breaking changes〉再改;僅表中「穩定性承諾」欄所載之範圍受保證(如錯誤訊息只保證起首之固定句).
   5. 內部檔不為下游用法而加註或改簽名;下游用法有公開路徑者,在 README〈測試組真實 procOrm〉寫明.
-- **盤點指令**(可重跑,以 Grep 工具,範圍 `C:\opensrc`,`glob: **/*.{mjs,js,cjs,vue,ts}`,node_modules 預設被排除):
+- **盤點指令**(可重跑,以 Grep 工具,範圍為自有套件庫之根目錄,`glob: **/*.{mjs,js,cjs,vue,ts}`,node_modules 預設被排除):
   - 真實 import 站點全集(排除註解、字串、模板字串內之字面): `^\s*(import\b[^`'"]*\bfrom\s*|\}\s*from\s*)['"]w-serv-orm/src/[A-Za-z_]+\.mjs['"]|=\s*await import\(['"]w-serv-orm/src/`,`output_mode: count` 求站數,`content` 列站點.
   - 非 `src/` 之深層路徑(`schema`、`dist`、`toolg`、`test`、`docs`…): 同規則之 `w-serv-orm/(schema|dist|toolg|test|docs|sgud|package|index)` 與 `from 'w-serv-orm'`(主入口 UMD)皆**零命中**(下游只深層匯入 `src/`).
-- **2026-10-31 結果: 88 站(66 檔),未歸類 0**(寬鬆式改動前 93 處,排除 5 處假命中; 本輪新增之 4 行 JSDoc 範例亦不計: `w-web-perm` `unit-shipTools.test.mjs:128`(掃描夾具字串)、`unit-rowDigest.test.mjs:333`(斷言字串)、`w-web-api` `api-ormDiagSafeKeys.test.mjs:7`(註解)與 `:36`(探針模板字串)、本套件 `src/safeKeys.mjs:20`(JSDoc 範例)):
+- **2026-10-31 結果: 88 站(66 檔),未歸類 0**(寬鬆式改動前 93 處,排除 5 處假命中; 本輪新增之 4 行 JSDoc 範例亦不計: `w-web-perm` `unit-shipTools.test.mjs:128`(掃描夾具字串)、`unit-rowDigest.test.mjs:333`(斷言字串)、`w-web-api` `api-ormDiagSafeKeys.test.mjs:7`(註解)與 `:36`(探針模板字串)、本套件 `src/safeKeys.mjs` 之 SAFE_KEYS(JSDoc 範例)):
 
 | 模組 | 判定 | w-web-task | w-web-sso | w-web-perm | w-web-api | 合計 |
 |---|---|---|---|---|---|---|

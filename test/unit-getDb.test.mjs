@@ -188,9 +188,20 @@ describe('getDb備份與還原', function() {
         assert.strict.deepEqual(log.map((v) => v.table), ['t1'])
     })
 
-    it('B05e recover之insert無失敗(略過既有主鍵、回傳undefined、null、空物件、空陣列、逐筆皆ok為1)照舊resolve並寫入全部表', async function() {
-        //R-DB-01 規則3(orm-run04): 只認聚合物件ok為0與陣列內任一筆ok為0, 其餘維持舊行為
-        for (let rIns of [{ n: 0, nInserted: 0, ok: 1 }, undefined, null, {}, [], [{ n: 1, nInserted: 1, ok: 1 }]]) {
+    it('B05e recover之insert明確回報成功(略過既有主鍵、逐筆皆ok為1)者resolve並寫入全部表; 沒有明確回報成功者reject且停在該表', async function() {
+        //R-DB-01 規則3、R-ORM-RESULT-01: 只認明確之成功
+        for (let [rIns, txt] of [[undefined, 'undefined'], [null, 'null'], [{}, '{}'], [{ n: 2 }, '{"n":2}']]) {
+            let log = []
+            let fp = writeBackup('no-ok.json', JSON.stringify(BK3))
+            let err = await quiet(() => getReject(getDb.recover(mkWoItemsMulti(log, { t2: () => rIns }), fp, { bLog: false })))
+            assert.strict.equal(err.message, `failed to recover data into table[t2]: ${txt}; tables already written: t1`)
+            assert.strict.deepEqual(log.map((v) => v.table), ['t1', 't2'], txt)
+        }
+        let logE = []
+        let errE = await quiet(() => getReject(getDb.recover(mkWoItemsMulti(logE, { t2: () => [] }), writeBackup('no-ok.json', JSON.stringify(BK3)), { bLog: false })))
+        assert.ok(errE.message.startsWith('failed to recover data into table[t2]: [{"k":0,"id":"b","err":') && errE.message.endsWith('; tables already written: t1'), errE.message)
+        assert.strict.deepEqual(logE.map((v) => v.table), ['t1', 't2'])
+        for (let rIns of [{ n: 0, nInserted: 0, ok: 1 }, [{ n: 1, nInserted: 1, ok: 1 }, { n: 0, nInserted: 0, ok: 1 }]]) {
             let log = []
             let fp = writeBackup('ok-shapes.json', JSON.stringify(BK3))
             let woItems = mkWoItemsMulti(log, { t2: () => rIns })

@@ -218,7 +218,7 @@ describe('R-OBJ-01 接w-orm-lowdb(以JS參考實作為預言機)', function() {
         seen = []
         for (let name of ['__proto__', 'constructor', 'toString', 'tabA.select']) {
             for (let [mode, input] of [['select', {}], ['delAll', {}], ['insert', [{ id: 'z' }]], ['del', [{ id: 'a1' }]]]) {
-                assert.strictEqual(await quiet(() => getReject(so.procOrm('u1', name, mode, input))), `can not find table[${name}] in ORM`, `${name} ${mode}`)
+                assert.strictEqual(await quiet(() => getReject(so.procOrm('u1', name, mode, input))), 'can not find table in ORM', `${name} ${mode}`)
             }
         }
         let deep = { id: 'a1' }

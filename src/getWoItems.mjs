@@ -3,8 +3,28 @@ import keys from 'lodash-es/keys.js'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import pmSeries from 'wsemi/src/pmSeries.mjs'
 import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
 import { genDiag, getBriefType } from './getDiagBrief.mjs'
+
+
+async function closeWoItems(woItems, diag) {
+    //逐一關閉woItems內各資料表ORM實例之連線(R-CLOSE-01), WServOrm之closeAll與建構中途失敗時共用; ORM未實作close時(如lowdb)自動略過
+    //單一資料表關閉失敗不中止其餘(否則其餘之檔案鎖留存), 每個失敗經diag輸出一則; 本函數不reject, 回傳各失敗之原值(依序, 為外來值, 轉出前須經diag.err)
+    let errs = []
+    await pmSeries(woItems, async (wo, k) => {
+        try {
+            if (wo && isfun(wo.close)) {
+                await wo.close()
+            }
+        }
+        catch (err) {
+            diag(`${k}.close catch`, diag.brief(err), () => err)
+            errs.push(err)
+        }
+    })
+    return errs
+}
 
 
 function getWoItems(ds, WOrm, url, db, diag = undefined) {
@@ -52,6 +72,7 @@ function getWoItems(ds, WOrm, url, db, diag = undefined) {
             wo = new WOrm(useOpt)
         }
         catch (err) {
+            closeWoItems(woItems, diag) //先前已建立者於背景逐一關閉, 不等候(建構為同步, 呼叫端拿不到實例而無從關閉); 其失敗只輸出診斷, 不取代本錯誤(R-CLOSE-01)
             throw diag.err(err)
         }
 
@@ -70,4 +91,5 @@ function getWoItems(ds, WOrm, url, db, diag = undefined) {
 }
 
 
+export { closeWoItems }
 export default getWoItems

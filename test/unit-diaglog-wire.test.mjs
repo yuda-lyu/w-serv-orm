@@ -8,10 +8,9 @@ import WServOrm from '../src/WServOrm.mjs'
 import getDb from '../src/getDb.mjs'
 import { SAFE_KEYS } from '../src/safeKeys.mjs'
 import genTestData from '../src/genTestData.mjs'
-import { addHook } from './tools/hookKit.mjs'
 
 
-//R-DIAG-01 之接線測試(2026-10-29 mig-servorm; 規格 C:\opensrcOper\dspec\診斷輸出與遮罩.md, 實作 wsemi 之 getDiag 系列, wsemi 帳本 R-DIAG-01):
+//R-DIAG-01 之接線測試(2026-10-29 mig-servorm; 跨套件規格〈診斷輸出與遮罩〉, 實作 wsemi 之 getDiag 系列, wsemi 帳本 R-DIAG-01):
 //  A. 共用語料(wsemi/src/_diagCases.mjs)之wire案, 依本套件適用之子集, 經本套件之真實呼叫點執行(形態類案由wsemi自測, 本套件不重複)
 //  B. 外來值(ORM、檔案系統、使用端回呼拋出或reject之值)之對外錯誤: 含本實例連線憑證者經diag.err移除(副本、同類別), 無應處理者身分不變
 //  C. 套件自身以固定詞彙組成之reject與throw: 原樣(不經遮罩; 密碼為固定詞彙之子字串時亦不被挖空)
@@ -140,7 +139,7 @@ async function viaOrmCatch(url, v, opt = {}) {
 //擴充函數(check)以v reject: 回傳procOrm之reject
 async function viaHook(url, v, name = 'addFunCheck') {
     let so = WServOrm(DS, mkWOrm(), url, 'db')
-    await addHook(so, name, () => Promise.reject(v))
+    so[name](() => Promise.reject(v))
     return getReject(so.procOrm('u1', 'tests', 'select', {}))
 }
 
@@ -418,7 +417,7 @@ describe('diaglog-wire(R-DIAG-01接線)', function() {
             for (let name of ['addFunCheck', 'addFunPreProcessing', 'addFunPostProcessing']) {
                 let so = WServOrm(DS, mkWOrm(), URL, 'db')
                 let e = mkErr(RangeError)
-                await addHook(so, name, () => Promise.reject(e))
+                so[name](() => Promise.reject(e))
                 checkMasked(await getReject(so.procOrm('u1', 'tests', 'select', {})), e, RangeError)
             }
         })
@@ -426,7 +425,7 @@ describe('diaglog-wire(R-DIAG-01接線)', function() {
         it('B02 擴充函數同步拋出含密碼之字串: procOrm轉出遮罩後之字串', async function() {
             //dspec §6.5: 字串之外來值以文字遮罩
             let so = WServOrm(DS, mkWOrm(), URL, 'db')
-            await addHook(so, 'addFunPreProcessing', () => {
+            so.addFunPreProcessing(() => {
                 throw `pre failed: password ${PW}` // eslint-disable-line no-throw-literal
             })
             assert.strictEqual(await getReject(so.procOrm('u1', 'tests', 'select', {})), 'pre failed: password ***')
@@ -451,10 +450,11 @@ describe('diaglog-wire(R-DIAG-01接線)', function() {
         })
 
         it('B05 實例上之backup與recover: ORM之select、insert、createStorage與模型產生器拋出之值經本實例之diag.err', async function() {
-            //dspec D3、§6.5第7點: serv-orm工具路徑之對外錯誤值
+            //dspec D3、§6.5第7點: serv-orm工具路徑之對外錯誤值; 還原中途之ORM錯誤以cause取得(R-DB-01規則3)
             fs.writeFileSync(path.join(fd, 'bk.json'), JSON.stringify([{ name: 'tests', data: [{ id: 'a' }] }]), 'utf8')
             let so = WServOrm(DS, mkWOrm(), URL, 'db')
             let e1 = null
+            let HEADS = { 'recover insert': 'failed to recover data into', 'recover createStorage': 'failed to create storage for' }
             let cases = [
                 ['backup select', () => so.backup({ tests: { select: async () => Promise.reject(e1) } })],
                 ['recover insert', () => so.recover(path.join(fd, 'bk.json'), { tests: { insert: async () => Promise.reject(e1) } })],
@@ -466,7 +466,14 @@ describe('diaglog-wire(R-DIAG-01接線)', function() {
             for (let [title, run] of cases) {
                 e1 = mkErr()
                 let cap = await capture(async () => {
-                    checkMasked(await getReject(run()), e1)
+                    let got = await getReject(run())
+                    let head = HEADS[title]
+                    if (head === undefined) {
+                        checkMasked(got, e1)
+                        return
+                    }
+                    checkMasked(got.cause, e1)
+                    assert.strictEqual(got.message, `${head} table[tests]: ${got.cause.message}`)
                 })
                 assert.ok(!cap.text.includes(PW), `${title}: ${cap.text}`)
             }
@@ -482,7 +489,8 @@ describe('diaglog-wire(R-DIAG-01接線)', function() {
             assert.ok(err !== e && e.message.includes('hunter2x'))
             fs.writeFileSync(path.join(fd, 'bk2.json'), JSON.stringify([{ name: 't1', data: [{ id: 'a' }] }]), 'utf8')
             let err2 = await getReject(getDb.recover({ t1: { insert: async () => Promise.reject('auth failed token=zz9TokQ8') } }, path.join(fd, 'bk2.json'), { bLog: false, funLog: () => {} }))
-            assert.strictEqual(err2, 'auth failed token=***')
+            assert.strictEqual(err2.message, 'failed to recover data into table[t1]: auth failed token=***')
+            assert.strictEqual(err2.cause, 'auth failed token=***')
         })
 
         it('B07 genTestData: funTest、funTestAndSave、hookFunTestData與ORM之save拋出之值經diag.err', async function() {
@@ -490,14 +498,17 @@ describe('diaglog-wire(R-DIAG-01接線)', function() {
             let mkE = () => new Error('Bearer abc.def.ghi rejected')
             let rows = [{ id: 'a' }]
             let cases = [
-                [{ t1: { funTest: async () => Promise.reject(mkE()) } }, {}, 'funTest'],
-                [{ t1: { funTestAndSave: async () => Promise.reject(mkE()) } }, {}, 'funTestAndSave'],
-                [{ t1: { funTest: async () => rows } }, { t1: { save: async () => Promise.reject(mkE()) } }, 'funTest'],
+                [{ t1: { funTest: async () => Promise.reject(mkE()) } }, 'funTest'],
+                [{ t1: { funTestAndSave: async () => Promise.reject(mkE()) } }, 'funTestAndSave'],
             ]
-            for (let [ds, woItems, mode] of cases) {
-                let err = await getReject(genTestData(ds, woItems, { mode, bLog: false }))
+            for (let [ds, mode] of cases) {
+                let err = await getReject(genTestData(ds, {}, { mode, bLog: false }))
                 assert.strictEqual(err.message, 'Bearer *** rejected', mode)
             }
+            //ORM之save: 所拋為列出表名之Error, 遮罩後之原錯誤在cause
+            let errSave = await getReject(genTestData({ t1: { funTest: async () => rows } }, { t1: { save: async () => Promise.reject(mkE()) } }, { mode: 'funTest', bLog: false }))
+            assert.strictEqual(errSave.message, 'failed to write test data into table[t1]: Bearer *** rejected')
+            assert.strictEqual(errSave.cause.message, 'Bearer *** rejected')
             let err = await getReject(genTestData({ t1: { funTest: async () => rows } }, { t1: { save: async () => [{ ok: 1 }] } }, {
                 mode: 'funTest',
                 bLog: false,
@@ -527,20 +538,20 @@ describe('diaglog-wire(R-DIAG-01接線)', function() {
         let URL = 'postgres://dbuser:data@db.example.com:5432/app'
 
         it('C01 procOrm各mode之固定reject逐字原樣(ORM reject、逐筆失敗、聚合ok:0、輸入檢查、mustExist)', async function() {
-            //dspec §6.5第1點; R-MSG-01: 固定英文句型(逐筆失敗列主鍵)
+            //dspec §6.5第1點; R-MSG-01: 固定英文句型(逐筆失敗列位置)
             let rejOrm = () => Promise.reject(new Error(`conn ${URL}`))
             let cases = [
                 [{ insert: rejOrm }, 'insert', [{ id: 'a' }], 'failed to insert data'],
                 [{ insert: () => ({ ok: 0 }) }, 'insert', [{ id: 'a' }], 'failed to insert data'],
                 [{ save: rejOrm }, 'save', [{ id: 'a' }], 'failed to save data'],
-                [{ save: (d) => d.map(() => ({ n: 1, ok: 0, err: `x ${URL}` })) }, 'save', [{ id: 'a' }], 'failed to save data: id[a]'],
+                [{ save: (d) => d.map(() => ({ n: 1, ok: 0, err: `x ${URL}` })) }, 'save', [{ id: 'a' }], 'failed to save data: data[0]'],
                 [{ del: rejOrm }, 'del', [{ id: 'a' }], 'failed to delete data'],
                 [{ delAll: rejOrm }, 'delAll', {}, 'failed to delete data'],
                 [{ select: rejOrm }, 'select', {}, 'failed to select data'],
                 [{ save: rejOrm }, 'mix', { diff: [{ id: 'a' }] }, 'failed to update data'],
                 [{}, 'save', ['str'], 'failed to save data, not an object: data[0]'],
                 [{}, 'mix', { add: [{ id: 'a' }], del: [{ id: 'a' }] }, 'invalid input of mix, same id in add and del: add[0], del[0]'],
-                [{}, 'nomode', {}, 'invalid mode: nomode'],
+                [{}, 'nomode', {}, 'invalid mode: must be select, insert, save, del, delAll or mix'],
             ]
             for (let [plan, mode, input, exp] of cases) {
                 let so = WServOrm(DS, mkWOrm(plan), URL, 'db')
@@ -560,7 +571,7 @@ describe('diaglog-wire(R-DIAG-01接線)', function() {
             assert.throws(() => so.addFunCheck(undefined), /^Error: addFunCheck needs a function, but got undefined$/)
             assert.strictEqual(await getReject(so.procOrm('u1', 'tests', 'select', {})), 'addFunCheck needs a function, but got undefined')
             let so2 = WServOrm(DS, mkWOrm(), 'postgres://dbuser:input@db.example.com:5432/app', 'db')
-            await addHook(so2, 'addFunPreProcessing', () => ({}))
+            so2.addFunPreProcessing(() => ({}))
             assert.strictEqual(await getReject(so2.procOrm('u1', 'tests', 'select', {})), 'invalid return of pre-processing, need an object with input')
         })
 
@@ -611,11 +622,11 @@ describe('diaglog-wire(R-DIAG-01接線)', function() {
             assert.ok(!err2.message.includes('hunter22'), err2.message)
         })
 
-        it('D03 procOrm之逐筆失敗: reject只列主鍵(固定句型), funLog之細節[{k,id,err}]之err遮罩, 主鍵原樣', async function() {
+        it('D03 procOrm之逐筆失敗: reject只列位置(固定句型), funLog之細節[{k,id,err}]之err遮罩, 主鍵原樣', async function() {
             //R-MSG-01; dspec D2: 細節遮罩憑證, 識別值(id)不在遮罩範圍
             let fun = []
             let so = WServOrm(DS, mkWOrm({ save: (d) => d.map(() => ({ n: 1, ok: 0, err: `denied for ${URL}` })) }), URL, 'db', { funLog: (...a) => fun.push(a) })
-            assert.strictEqual(await getReject(so.procOrm('u1', 'tests', 'save', [{ id: 'u-1@example.com' }])), 'failed to save data: id[u-1@example.com]')
+            assert.strictEqual(await getReject(so.procOrm('u1', 'tests', 'save', [{ id: 'u-1@example.com' }])), 'failed to save data: data[0]')
             assert.strictEqual(fun.length, 1)
             assert.deepStrictEqual(fun[0].slice(0, 2), ['tests.save fail', { n: 1, ks: [0] }])
             let d = fun[0][2]
@@ -663,10 +674,10 @@ describe('diaglog-wire(R-DIAG-01接線)', function() {
             //dspec §6.5第7點: 出口全集以Grep列全; 新增站點須先於帳本歸類並更新此表
             let exp = {
                 'WServOrm.mjs': [1, 0],
-                'genTestData.mjs': [2, 2],
-                'getDb.mjs': [1, 0],
-                'getDbBackupAndRecover.mjs': [6, 2],
-                'getDiagBrief.mjs': [0, 0],
+                'genTestData.mjs': [2, 0], //ds之函數與hookFunTestData(ext), 及save失敗之cause(getErrWrite)
+                'getDb.mjs': [0, 0],
+                'getDbBackupAndRecover.mjs': [3, 0], //backup之select、recover之模型產生器, 及recover中途失敗之cause(各失敗共用getErrRecover)
+                'getDiagBrief.mjs': [4, 0], //失敗訊息內之主鍵與ORM回傳原文, 逐值遮罩後才組成文字(getShowFails、getShowRaw共用), 及取自原錯誤之訊息或代碼(getShowErr: 整段、逐值各一)
                 'getMapOrm.mjs': [0, 0],
                 'getProc.mjs': [1, 0],
                 'getSettings.mjs': [0, 0],

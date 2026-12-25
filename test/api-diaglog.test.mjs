@@ -140,9 +140,9 @@ function runChild(mode, kind = 'main') {
 //契約: reject值與真資料庫狀態不因診斷選項而變(ok-1 先寫入再刪除, ok-2 由 mix 新增; SECRET 之列皆失敗)
 let CONTRACT = {
     insert: { reject: 'failed to insert data' },
-    save: { reject: `failed to save data: id[${SECRET}]` },
-    del: { reject: `failed to delete data: id[${SECRET}]` },
-    mix: { reject: `failed to update data: id[${SECRET}]` },
+    save: { reject: 'failed to save data: data[1]' },
+    del: { reject: 'failed to delete data: data[1]' },
+    mix: { reject: 'failed to update data: data[0]' },
     rows: ['ok-2'],
 }
 

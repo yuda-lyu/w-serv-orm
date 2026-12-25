@@ -1,7 +1,6 @@
 import assert from 'assert'
 import WServOrm from '../src/WServOrm.mjs'
 import getMapOrm from '../src/getMapOrm.mjs'
-import { addHook } from './tools/hookKit.mjs'
 
 
 //替身ORM: 記錄收到之數據, 回傳形狀依w-orm系列規格(save、del回逐筆陣列, insert與delAll回聚合物件); plan可覆寫各函數之回傳
@@ -102,7 +101,7 @@ describe('R-ID-02 字串型主鍵欄之數字主鍵以字串處置', function() 
         assert.deepStrictEqual(r, [{ id: '8' }])
         plan.del = (data) => data.map((v, k) => (k === 0 ? { n: 1, nDeleted: 0, ok: 0, err: 'E-del' } : { n: 1, nDeleted: 1, ok: 1 }))
         let err = await quiet(() => getReject(so.procOrm('u1', 'tests', 'del', [{ id: 123 }, { id: 'y' }])))
-        assert.strictEqual(err, 'failed to delete data: id[123]')
+        assert.strictEqual(err, 'failed to delete data: data[0]')
     })
 
     it('N03 查詢條件之白名單內比較運算子(含$and、$or巢狀)轉型, 他欄與其餘運算子不變, 呼叫端條件不變', async function() {
@@ -203,13 +202,11 @@ describe('R-ID-02 字串型主鍵欄之數字主鍵以字串處置', function() 
         //R-ID-02 規則5; R-HOOK-01 規則5
         let so = WServOrm(dsStr, WOrmStub, 'u', 'd')
         let seen = []
-        await Promise.all([
-            addHook(so, 'addFunPreProcessing', ({ input }) => ({ input: [...input, { id: 2, name: 'pre' }] })),
-            addHook(so, 'addFunPostProcessing', ({ input, output }) => {
-                seen.push({ input, output })
-                return output
-            }),
-        ])
+        so.addFunPreProcessing(({ input }) => ({ input: [...input, { id: 2, name: 'pre' }] }))
+        so.addFunPostProcessing(({ input, output }) => {
+            seen.push({ input, output })
+            return output
+        })
         let r = await so.procOrm('u1', 'tests', 'insert', [{ id: 1, name: 'a' }])
         assert.deepStrictEqual(seen[0].input, [{ id: 1, name: 'a' }, { id: 2, name: 'pre' }])
         assert.deepStrictEqual(seen[0].output, [{ id: '1' }, { id: '2' }])

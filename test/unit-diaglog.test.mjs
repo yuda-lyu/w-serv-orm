@@ -99,12 +99,12 @@ let PATHS = [
     { id: 'P04', title: 'insert之ORM回逐筆陣列且有ok為0', mode: 'insert', input: ROWS, plan: { insert: () => [{ n: 1, ok: 0, err: ERRTXT }] }, reject: 'failed to insert data', label: 'tests.insert fail', safe: { n: 1, ks: [0] }, detail: [[{ n: 1, ok: 0, err: ERRTXT }]], leak: true },
     //save
     { id: 'P05', title: 'save之ORM以字串reject', mode: 'save', input: ROWS, plan: { save: rejStr(`${ERRTXT} ${SECRET}`) }, reject: 'failed to save data', label: 'tests.save catch', safe: { errType: 'string' }, detail: [`${ERRTXT} ${SECRET}`], leak: true },
-    { id: 'P06', title: 'save之逐筆失敗(reject值依契約列主鍵)', mode: 'save', input: ROWS, plan: { save: (d) => d.map(() => ({ n: 1, ok: 0, err: ERRTXT })) }, reject: `failed to save data: id[${SECRET}]`, label: 'tests.save fail', safe: { n: 1, ks: [0] }, detail: [[{ k: 0, id: SECRET, err: ERRTXT }]], leak: true },
+    { id: 'P06', title: 'save之逐筆失敗(reject值依契約列位置)', mode: 'save', input: ROWS, plan: { save: (d) => d.map(() => ({ n: 1, ok: 0, err: ERRTXT })) }, reject: 'failed to save data: data[0]', label: 'tests.save fail', safe: { n: 1, ks: [0] }, detail: [[{ k: 0, id: SECRET, err: ERRTXT }]], leak: true },
     { id: 'P07', title: 'save之ORM回聚合物件ok為0', mode: 'save', input: ROWS, plan: { save: () => ({ n: 1, ok: 0, err: ERRTXT }) }, reject: 'failed to save data', label: 'tests.save fail', safe: { ok: 0 }, detail: [{ n: 1, ok: 0, err: ERRTXT }], leak: true },
     { id: 'P08', title: 'save之mustExist存在檢查的select失敗', mode: 'save', input: ROWS, opt: { mustExist: true }, plan: { select: rejStr(`${ERRTXT} ${SECRET}`) }, reject: 'failed to save data', label: 'tests.save exist check catch', safe: { errType: 'string' }, detail: [`${ERRTXT} ${SECRET}`], leak: true },
     //del
     { id: 'P09', title: 'del之ORM以字串reject', mode: 'del', input: ROWS, plan: { del: rejStr(`${ERRTXT} ${SECRET}`) }, reject: 'failed to delete data', label: 'tests.del catch', safe: { errType: 'string' }, detail: [`${ERRTXT} ${SECRET}`], leak: true },
-    { id: 'P10', title: 'del之逐筆失敗(reject值依契約列主鍵)', mode: 'del', input: ROWS, plan: { del: (d) => d.map(() => ({ n: 1, ok: 0, err: ERRTXT })) }, reject: `failed to delete data: id[${SECRET}]`, label: 'tests.del fail', safe: { n: 1, ks: [0] }, detail: [[{ k: 0, id: SECRET, err: ERRTXT }]], leak: true },
+    { id: 'P10', title: 'del之逐筆失敗(reject值依契約列位置)', mode: 'del', input: ROWS, plan: { del: (d) => d.map(() => ({ n: 1, ok: 0, err: ERRTXT })) }, reject: 'failed to delete data: data[0]', label: 'tests.del fail', safe: { n: 1, ks: [0] }, detail: [[{ k: 0, id: SECRET, err: ERRTXT }]], leak: true },
     { id: 'P11', title: 'del之ORM回聚合物件ok為0', mode: 'del', input: ROWS, plan: { del: () => ({ n: 1, ok: 0, err: ERRTXT }) }, reject: 'failed to delete data', label: 'tests.del fail', safe: { ok: 0 }, detail: [{ n: 1, ok: 0, err: ERRTXT }], leak: true },
     { id: 'P12', title: 'del之mustExist存在檢查的select失敗', mode: 'del', input: ROWS, opt: { mustExist: true }, plan: { select: rejStr(`${ERRTXT} ${SECRET}`) }, reject: 'failed to delete data', label: 'tests.del exist check catch', safe: { errType: 'string' }, detail: [`${ERRTXT} ${SECRET}`], leak: true },
     //delAll, select
@@ -115,10 +115,10 @@ let PATHS = [
     { id: 'P16', title: 'mix之add的ORM以字串reject', mode: 'mix', input: () => ({ add: ROWS() }), plan: { insert: rejStr(`${ERRTXT} ${SECRET}`) }, reject: 'failed to insert data', label: 'tests.insert catch', safe: { errType: 'string' }, detail: [`${ERRTXT} ${SECRET}`], leak: true },
     { id: 'P17', title: 'mix之add回聚合物件ok為0', mode: 'mix', input: () => ({ add: ROWS() }), plan: { insert: () => ({ n: 1, ok: 0, err: ERRTXT }) }, reject: 'failed to insert data', label: 'tests.insert fail', safe: { ok: 0 }, detail: [{ n: 1, ok: 0, err: ERRTXT }], leak: true },
     { id: 'P18', title: 'mix之del的ORM以字串reject', mode: 'mix', input: () => ({ del: [{ id: SECRET }] }), plan: { del: rejStr(`${ERRTXT} ${SECRET}`) }, reject: 'failed to delete data', label: 'tests.del catch', safe: { errType: 'string' }, detail: [`${ERRTXT} ${SECRET}`], leak: true },
-    { id: 'P19', title: 'mix之del逐筆失敗', mode: 'mix', input: () => ({ del: [{ id: SECRET }] }), plan: { del: (d) => d.map(() => ({ n: 1, ok: 0, err: ERRTXT })) }, reject: `failed to delete data: id[${SECRET}]`, label: 'tests.del fail', safe: { n: 1, ks: [0] }, detail: [[{ k: 0, id: SECRET, err: ERRTXT }]], leak: true },
+    { id: 'P19', title: 'mix之del逐筆失敗', mode: 'mix', input: () => ({ del: [{ id: SECRET }] }), plan: { del: (d) => d.map(() => ({ n: 1, ok: 0, err: ERRTXT })) }, reject: 'failed to delete data: data[0]', label: 'tests.del fail', safe: { n: 1, ks: [0] }, detail: [[{ k: 0, id: SECRET, err: ERRTXT }]], leak: true },
     { id: 'P20', title: 'mix之del回聚合物件ok為0', mode: 'mix', input: () => ({ del: [{ id: SECRET }] }), plan: { del: () => ({ n: 1, ok: 0, err: ERRTXT }) }, reject: 'failed to delete data', label: 'tests.del fail', safe: { ok: 0 }, detail: [{ n: 1, ok: 0, err: ERRTXT }], leak: true },
     { id: 'P21', title: 'mix之diff的ORM以字串reject', mode: 'mix', input: () => ({ diff: ROWS() }), plan: { save: rejStr(`${ERRTXT} ${SECRET}`) }, reject: 'failed to update data', label: 'tests.save catch', safe: { errType: 'string' }, detail: [`${ERRTXT} ${SECRET}`], leak: true },
-    { id: 'P22', title: 'mix之diff逐筆失敗', mode: 'mix', input: () => ({ diff: ROWS() }), plan: { save: (d) => d.map(() => ({ n: 1, ok: 0, err: ERRTXT })) }, reject: `failed to update data: id[${SECRET}]`, label: 'tests.save fail', safe: { n: 1, ks: [0] }, detail: [[{ k: 0, id: SECRET, err: ERRTXT }]], leak: true },
+    { id: 'P22', title: 'mix之diff逐筆失敗', mode: 'mix', input: () => ({ diff: ROWS() }), plan: { save: (d) => d.map(() => ({ n: 1, ok: 0, err: ERRTXT })) }, reject: 'failed to update data: data[0]', label: 'tests.save fail', safe: { n: 1, ks: [0] }, detail: [[{ k: 0, id: SECRET, err: ERRTXT }]], leak: true },
     { id: 'P23', title: 'mix之diff回聚合物件ok為0', mode: 'mix', input: () => ({ diff: ROWS() }), plan: { save: () => ({ n: 1, ok: 0, err: ERRTXT }) }, reject: 'failed to update data', label: 'tests.save fail', safe: { ok: 0 }, detail: [{ n: 1, ok: 0, err: ERRTXT }], leak: true },
     //輸入檢查(主鍵會被clearXSS改寫)
     { id: 'P24', title: 'save之主鍵含HTML標記', mode: 'save', input: () => [{ id: `${SECRET}<b`, name: 'a' }], plan: {}, reject: 'failed to save data, id contains HTML markup: data[0]', label: 'tests.save id changed by clearXSS', safe: { n: 1, ks: [0] }, detail: [[{ k: 0, id: `${SECRET}<b` }]], leak: true },
@@ -304,8 +304,8 @@ describe('回傳契約不因診斷選項而變(R-DIAG-01 規則4)', function() {
 
 describe('診斷選項之建構與行為(R-DIAG-01)', function() {
 
-    it('O01 logDetail非布林、funLog非函數即建構拋Error且不建立ORM; 未給與null照常', function() {
-        //R-DIAG-01 規則3: 選項型別錯誤於建構時拋Error(同建構期其他設定), 且早於建立ORM
+    it('O01 logDetail非布林、funLog非函數者取預設(只輸出摘要、寫console), 建構不拋錯; 未給與null照常', async function() {
+        //R-DIAG-01 規則3、跨套件規格〈輸入參數之檢測機制〉: 選項無效取預設; opt.debug為true時之提示見unit-options
         let created = 0
         let WOrmCount = function() {
             created++
@@ -313,13 +313,18 @@ describe('診斷選項之建構與行為(R-DIAG-01)', function() {
         }
         let bads = [['logDetail', 'true'], ['logDetail', 1], ['logDetail', {}], ['funLog', 'x'], ['funLog', true], ['funLog', {}]]
         for (let [k, v] of bads) {
-            assert.throws(() => WServOrm(DS, WOrmCount, 'url', 'db', { [k]: v }), (e) => e instanceof Error && e.message === (k === 'logDetail' ? 'invalid opt.logDetail, need a boolean' : 'invalid opt.funLog, need a function'), `${k}: ${String(v)}`)
+            let cap = await capture(async () => {
+                WServOrm(DS, WOrmCount, 'url', 'db', { [k]: v })
+                let so = WServOrm(DS, mkWOrm({ save: (d) => d.map(() => ({ n: 1, ok: 0, err: ERRTXT })) }), 'url', 'db', { [k]: v })
+                await getReject(so.procOrm('u1', 'tests', 'save', ROWS()))
+            })
+            assert.strict.deepEqual(cap.calls, [['tests.save fail', { n: 1, ks: [0] }]], `${k}: ${String(v)}`)
         }
-        assert.strict.equal(created, 0)
+        assert.strict.equal(created, bads.length)
         for (let opt of [undefined, null, {}, { logDetail: undefined }, { logDetail: null, funLog: null }, { logDetail: false }, { funLog: () => {} }]) {
             WServOrm(DS, WOrmCount, 'url', 'db', opt)
         }
-        assert.strict.equal(created, 7)
+        assert.strict.equal(created, bads.length + 7)
     })
 
     it('O02 funLog優先於logDetail: 兩者皆給時console無輸出, funLog仍收完整細節', async function() {
@@ -390,7 +395,7 @@ describe('診斷選項之建構與行為(R-DIAG-01)', function() {
         let woItems = { tests: mkWOrm({ save: (d) => d.map(() => ({ n: 1, ok: 0, err: ERRTXT })) })() }
         let mapOrm = getMapOrm(DS, woItems)
         let cap = await capture(async () => {
-            assert.strict.equal(await getReject(mapOrm('u1', 'tests', 'save', ROWS())), `failed to save data: id[${SECRET}]`)
+            assert.strict.equal(await getReject(mapOrm('u1', 'tests', 'save', ROWS())), 'failed to save data: data[0]')
         })
         assert.strict.deepEqual(cap.calls, [['tests.save fail', { n: 1, ks: [0] }]])
         let mapOrm2 = getMapOrm(DS, woItems, { logDetail: true })
@@ -470,7 +475,7 @@ describe('診斷選項之建構與行為(R-DIAG-01)', function() {
         assert.strict.deepEqual(labels, ['tests. mapOrm catch', 'tests.save mapOrm catch'])
     })
 
-    it('O13 getBriefResult: 不再讀取聚合物件之ok(getter前後不同者仍為{ok:0}), 不探測Proxy與陣列元素之getter', function() {
+    it('O13 getBriefResult: 聚合物件之ok為存取器者不執行而只列型別, 不探測Proxy與陣列元素之getter', function() {
         //R-DIAG-01 規則2(外審 terra F07)
         let n = 0
         let agg = {
@@ -479,8 +484,8 @@ describe('診斷選項之建構與行為(R-DIAG-01)', function() {
                 return n === 1 ? 0 : 987654321
             },
         }
-        assert.strict.deepEqual(getBriefResult(agg), { ok: 0 })
-        assert.strict.equal(n, 0, '摘要不讀ok')
+        assert.strict.deepEqual(getBriefResult(agg), { type: 'object' })
+        assert.strict.equal(n, 0, '摘要不執行ok之存取器')
         let traps = 0
         let px = new Proxy([{ ok: 0 }], {
             get() {
@@ -534,13 +539,15 @@ describe('診斷選項之建構與行為(R-DIAG-01)', function() {
         assert.strict.equal(traps, 0)
         let huge = new Array(2 ** 32 - 1)
         huge[0] = { ok: 0 }
-        assert.strict.deepEqual(getBriefResult(huge), { n: 1, ks: [0], skipped: 2 ** 32 - 1 - 100000 })
+        assert.strict.deepEqual(getBriefResult(huge), { n: 100000, ks: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], skipped: 2 ** 32 - 1 - 100000 }) //空洞沒有回報ok為1, 計為失敗; 檢查上限100000筆
         //空洞且陣列原型非標準: 該索引可能由原型提供, 標示skipped(外審 terra R4 之 R3-06 殘留)
         let withHole = [{ ok: 0 }, , { ok: 0 }] // eslint-disable-line no-sparse-arrays
         Object.setPrototypeOf(withHole, Object.create(Array.prototype, { 1: { value: { ok: 0 } } }))
         assert.strict.deepEqual(getBriefResult(withHole), { n: 2, ks: [0, 2], skipped: 1 })
         assert.strict.deepEqual(getBriefResult('x'), { type: 'string' })
-        assert.strict.deepEqual(getBriefResult(null), { type: 'object' })
+        assert.strict.deepEqual(getBriefResult(null), { type: 'null' })
+        //空洞(原型為標準者)沒有回報ok為1, 計為失敗
+        assert.strict.deepEqual(getBriefResult([{ ok: 1 }, , { ok: 1 }]), { n: 1, ks: [1] }) // eslint-disable-line no-sparse-arrays
     })
 
     it('O14 建構選項只讀一次: getter前後不同者procOrm與recover共用同一快照', async function() {
@@ -674,7 +681,7 @@ describe('console診斷輸出站點盤點(R-DIAG-01)', function() {
     let SAFE_ARGS = {
         'genTestData.mjs': ['{ n: getBriefCount(rs) }'],
         'getDb.mjs': ['(none)', 'diag.brief(err)', '{ n: size(tabs), tables: keys(tabs) }'],
-        'getDbBackupAndRecover.mjs': ['(none)', 'getBriefType(woItems)', 'getBriefType(fp)', 'getBriefResult(r)', '{ table: k }', '{ table: v.name }'],
+        'getDbBackupAndRecover.mjs': ['(none)', 'getBriefType(woItems)', 'getBriefType(fp)', 'getBriefType(genModels)', 'getBriefType(needCreateStorage)', 'getBriefResult(r)', '{ table: k }', '{ table: v.name }'],
         'getMapOrm.mjs': [
             '(none)',
             'diag.brief(msg)',
@@ -689,15 +696,19 @@ describe('console診斷輸出站點盤點(R-DIAG-01)', function() {
             'getBriefResult(rs)',
             'getBriefResult(rsAdd)',
             'getBriefType(ds)',
+            'getBriefType(woName)',
+            'getBriefType(mode)',
             '{ msgs: [...msgsBadKey] }',
             '{ msgs: [...msgsSameId] }',
             '{ reason: errFind }',
         ],
+        'getProc.mjs': ['{ reason: \'timeout\' }', '{ reason: \'result is not true\', ...getBriefType(ret) }'],
         'getSettings.mjs': ['{ keys: ks.filter((v) => KEYS_KNOWN.indexOf(v) >= 0), nOther: ks.filter((v) => KEYS_KNOWN.indexOf(v) < 0).length }', 'diag.brief(err)'],
-        'getWoItems.mjs': ['getBriefType(ds)', 'getBriefType(WOrm)', 'getBriefType(url)', 'getBriefType(db)'],
+        'getWoItems.mjs': ['getBriefType(ds)', 'getBriefType(WOrm)', 'getBriefType(url)', 'getBriefType(db)', 'diag.brief(err)'],
+        'WServOrm.mjs': ['{ tables: ts }'],
     }
-    //各檔 diag 呼叫數(新增站點須先歸類並更新): 2026-10-28 共66處(2026-10-29 mig-servorm 遷移後不變; 2026-11-20 第568項 getMapOrm 增2處: insert/save 與 mix 之「主鍵給了而無效」, 共68處)
-    let SITE_COUNTS = { 'genTestData.mjs': 2, 'getDb.mjs': 8, 'getDbBackupAndRecover.mjs': 7, 'getMapOrm.mjs': 45, 'getSettings.mjs': 2, 'getWoItems.mjs': 4 }
+    //各檔 diag 呼叫數(新增站點須先歸類並更新): 2026-10-28 共66處(2026-10-29 mig-servorm 遷移後不變; 2026-11-20 第568項 getMapOrm 增2處: insert/save 與 mix 之「主鍵給了而無效」, 共68處; 2026-12-24 增6處: getMapOrm 之表名與mode無效, getProc 之檢查未放行與逾時, WServOrm 之等候表鎖逾時, getWoItems 之逐表關閉失敗, 共74處; 2026-12-25 getDbBackupAndRecover 增2處: recover 之 genModels 與 needCreateStorage 無效, 共76處)
+    let SITE_COUNTS = { 'genTestData.mjs': 2, 'getDb.mjs': 8, 'getDbBackupAndRecover.mjs': 9, 'getMapOrm.mjs': 47, 'getProc.mjs': 2, 'getSettings.mjs': 2, 'getWoItems.mjs': 5, 'WServOrm.mjs': 1 }
 
     function splitTop(s) {
         //依最外層逗號切分引數(忽略括號、中括號、大括號、字串與反引號模板內)
@@ -742,9 +753,9 @@ describe('console診斷輸出站點盤點(R-DIAG-01)', function() {
     }
 
     function scanCalls(txt) {
-        //取出每個 diag( 呼叫之引數
+        //取出每個 diag( 呼叫之引數(getProc.mjs 由實例狀態取用, 為 st.diag()
         let out = []
-        let re = /(?<![\w.])diag\(/g
+        let re = /(?<![\w.])(?:st\.)?diag\(/g
         let m
         while ((m = re.exec(txt)) !== null) {
             let i = m.index + m[0].length

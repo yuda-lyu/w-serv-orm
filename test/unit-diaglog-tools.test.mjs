@@ -507,38 +507,39 @@ describe('工具路徑之診斷輸出(R-DIAG-01)', function() {
         assert.strict.deepEqual(got2, ['woItems', 'backup catch'])
     })
 
-    it('T18 recover之訊息組成拋出null或undefined或字串: 先輸出診斷, 再原樣拋出該值(同舊版), 不轉為Error', async function() {
-        //R-DIAG-01(外審 terra R3-05): 以旗標而非哨兵值判斷是否拋出; 此案在HEAD之src同樣通過(舊版行為)
-        for (let thrown of [null, undefined, 'str-thrown']) {
-            let r = {
-                n: 1,
-                ok: 0,
-                toJSON() {
-                    throw thrown
-                },
+    it('T18 讀取insert結果時拋出任何值(逐筆元素之err或聚合物件之ok為拋錯之存取器): 仍為列出表名與已寫入之表之Error, 所拋之值置於cause; 逐筆者先輸出insert fail診斷', async function() {
+        //R-DB-01 規則3: 還原中途失敗一律列出失敗之表與已寫入之表
+        let PRE = 'failed to recover data into table[t2]: '
+        let TAIL = '; tables already written: t1'
+        let bad = (key, thrown, o = {}) => Object.defineProperty(o, key, {
+            get: () => {
+                throw thrown
+            },
+            enumerable: true,
+        })
+        for (let [thrown, text] of [[null, '<no message: null>'], [undefined, '<no message: undefined>'], ['str-thrown', 'str-thrown'], [new RangeError('E-acc'), 'E-acc']]) {
+            for (let [r, labels] of [
+                [[bad('err', thrown, { ok: 0 })], ['t2.insert fail', 'recover catch']],
+                [bad('ok', thrown), ['recover catch']],
+            ]) {
+                let fun = []
+                let err = await getReject(getDb.recover(mkWoItems({ t2: () => r }), fp(), { bLog: false, funLog: (...a) => fun.push(a[0]) }))
+                assert.ok(err instanceof Error, text)
+                assert.strict.equal(err.message, `${PRE}${text}${TAIL}`)
+                assert.ok('cause' in err && err.cause === thrown, text)
+                assert.strict.deepEqual(fun.filter((v) => /fail|catch/.test(v)), labels, text)
             }
-            let fun = []
-            let got = 'unset'
-            await capture(async () => {
-                try {
-                    await getDb.recover(mkWoItems({ t2: () => r }), fp(), { bLog: false, funLog: (...a) => fun.push(a[0]) })
-                }
-                catch (e) {
-                    got = e
-                }
-            })
-            assert.strict.equal(got, thrown, String(thrown))
         }
     })
 
-    it('T17 recover之insert結果無法序列化(循環): 先輸出診斷再拋出同一TypeError(同舊版次序)', async function() {
-        //R-DIAG-01(外審 terra R2-08)
+    it('T17 recover之insert結果無法序列化(循環): 先輸出insert fail診斷再拋出, 訊息以固定字樣代替原文而仍有表名與已寫入之表', async function() {
+        //R-DIAG-01(外審 terra R2-08)、R-DB-01 規則3
         let circ = { n: 1, nInserted: 0, ok: 0 }
         circ.self = circ
         let woItems = mkWoItems({ t2: () => circ })
         let fun = []
         let err = await getReject(getDb.recover(woItems, fp(), { bLog: false, funLog: (...a) => fun.push(a[0]) }))
-        assert.ok(err instanceof TypeError, String(err))
+        assert.strict.equal(err.message, 'failed to recover data into table[t2]: <cannot be serialized: object>; tables already written: t1')
         assert.ok(fun.includes('t2.insert fail'), fun.join(','))
         assert.strict.equal(fun[fun.length - 1], 'recover catch')
     })

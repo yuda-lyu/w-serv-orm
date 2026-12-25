@@ -11,7 +11,7 @@ import getSettings from '../src/getSettings.mjs'
 import { takeSeen } from './tools/diagSpy.mjs'
 
 
-//R-DIAG-02(2026-10-30, 排程第187、192項; 規格 C:\opensrcOper\dspec\診斷輸出與遮罩.md D1): 本檔驗三件事
+//R-DIAG-02(2026-10-30, 排程第187、192項; 規格為主控dspec〈診斷輸出與遮罩〉D1): 本檔驗三件事
 //  A. SAFE_KEYS公開入口(src/safeKeys.mjs): 下游(w-web-sso、w-web-api、w-web-task、w-web-perm)以 genDiagFunLog(write, { safeKeys }) 引用之單一來源, 不得再深層匯入內部檔
 //  B. SAFE_KEYS與本套件funLog「實際產出」之鍵一致(不手寫第二份清單): 把src複製到test/_tmp, 換入記錄替身(tools/diagSpy.mjs)取得各站點過濾前之safe, 與SAFE_KEYS雙向比對;
 //     並以genDiagFunLog(write, { safeKeys: SAFE_KEYS })照下游用法轉寫, 逐站與原始值一致(第二道防線不丟本套件產出之鍵)
@@ -159,6 +159,58 @@ let SCENES = [
         run: async (m, funLog) => {
             let so = m.WServOrm(DS, mkWOrm({ save: () => Promise.reject(new Error('x')) }), 'url', 'db', { funLog })
             await getReject(so.procOrm('u1', 'tests', 'save', [{ id: 'a', name: 'x' }]))
+        },
+    },
+    {
+        id: 'S10 表名與mode無效',
+        keys: ['type'],
+        run: async (m, funLog) => {
+            let so = m.WServOrm(DS, mkWOrm(), 'url', 'db', { funLog })
+            await getReject(so.procOrm('u1', 'nope', 'select', {}))
+            await getReject(so.procOrm('u1', 'tests', 'nope', {}))
+        },
+    },
+    {
+        id: 'S11 檢查函數未放行',
+        keys: ['reason', 'type'],
+        run: async (m, funLog) => {
+            let so = m.WServOrm(DS, mkWOrm(), 'url', 'db', { funLog })
+            so.addFunCheck(() => false)
+            await getReject(so.procOrm('u1', 'tests', 'select', {}))
+        },
+    },
+    {
+        id: 'S12 檢查函數逾時',
+        keys: ['reason'],
+        run: async (m, funLog) => {
+            let so = m.WServOrm(DS, mkWOrm(), 'url', 'db', { funLog, checkTimeoutMs: 1 })
+            so.addFunCheck(() => new Promise(() => {}))
+            await getReject(so.procOrm('u1', 'tests', 'select', {}))
+        },
+    },
+    {
+        id: 'S13 等候表鎖逾時',
+        keys: ['tables'],
+        run: async (m, funLog) => {
+            let so = m.WServOrm(DS, mkWOrm(), 'url', 'db', { funLog, lockWaitMs: 1 })
+            await so.withTabLocks(['tests'], () => getReject(so.withTabLocks(['tests'], () => {})))
+        },
+    },
+    {
+        id: 'S14 關閉連線失敗(只有errType)',
+        keys: [],
+        run: async (m, funLog) => {
+            let so = m.WServOrm(DS, mkWOrm({ close: () => Promise.reject(new Error('x')) }), 'url', 'db', { funLog })
+            await getReject(so.closeAll())
+        },
+    },
+    {
+        id: 'S15 實例之recover之genModels與needCreateStorage無效',
+        keys: ['type'],
+        run: async (m, funLog) => {
+            let so = m.WServOrm(DS, mkWOrm(), 'url', 'db', { funLog })
+            await getReject(so.recover('none', {}, 'x'))
+            await getReject(so.recover('none', {}, null, 'x'))
         },
     },
 ]
@@ -327,8 +379,8 @@ describe('unit-diagsafe(R-DIAG-02 SAFE_KEYS公開入口)', function() {
             assert.deepStrictEqual(bad, [])
         })
 
-        it('C2 getDiagBrief.mjs只匯出摘要與出口函數: getUrlSecrets已刪除, 全src無其蹤跡 (R4)', function() {
-            assert.deepStrictEqual(Object.keys(briefMod).sort(), ['genDiag', 'getBriefCount', 'getBriefFails', 'getBriefResult', 'getBriefType'])
+        it('C2 getDiagBrief.mjs只匯出摘要、出口與失敗訊息之函數: getUrlSecrets已刪除, 全src無其蹤跡 (R4)', function() {
+            assert.deepStrictEqual(Object.keys(briefMod).sort(), ['genDiag', 'genDiagByReader', 'getBriefCount', 'getBriefFails', 'getBriefResult', 'getBriefType', 'getShowErr', 'getShowFails', 'getShowRaw'])
             let fts = path.resolve('./src')
             for (let f of fs.readdirSync(fts).filter((v) => v.endsWith('.mjs'))) {
                 assert.ok(!/getUrlSecrets/.test(fs.readFileSync(path.join(fts, f), 'utf8')), f)

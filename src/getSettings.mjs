@@ -2,11 +2,12 @@ import path from 'path'
 import fs from 'fs'
 import JSON5 from 'json5'
 import get from 'lodash-es/get.js'
-import isnum from 'wsemi/src/isnum.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
-import { genDiag } from './getDiagBrief.mjs'
+import { genDiagByReader } from './getDiagBrief.mjs'
 
 
 let fdSrv = path.resolve()
@@ -17,11 +18,11 @@ const KEYS_KNOWN = ['dbUrl', 'dbType', 'dbUsername', 'dbPassword', 'dbIP', 'dbPo
 
 function getSettings(opt = {}) {
 
+    //rd, 選項讀取器: 每鍵只讀一次, 無效者取預設(opt.debug為true時提示)
+    let rd = getOptReader('w-serv-orm getSettings', opt)
+
     //fn
-    let fn = get(opt, 'fn')
-    if (!isestr(fn)) {
-        fn = 'settings.json'
-    }
+    let fn = rd('fn', 'settings.json', isestr, 'a non-empty string', '\'settings.json\'')
 
     //fp
     let fp = path.resolve(fdSrv, fn) //`${fdSrv}/${fn}`
@@ -31,7 +32,7 @@ function getSettings(opt = {}) {
 
     //diag, 設定檔無效時之診斷輸出預設只列設定檔有哪些鍵(設定值含資料庫帳號與密碼), opt.logDetail為true輸出遮罩後之傾印, opt.funLog收遮罩後之細節(R-DIAG-01); 型別錯誤者忽略
     //秘密以函數形式宣告: 讀設定檔之後才有連線網址與帳密, 每次輸出時由當下之st導出(與連線網址並列)
-    let diag = genDiag(opt, () => getDiagSecrets({ urls: [get(st, 'dbUrl'), get(st, 'url')], username: get(st, 'dbUsername'), password: get(st, 'dbPassword') }))
+    let diag = genDiagByReader(rd, () => getDiagSecrets({ urls: [get(st, 'dbUrl'), get(st, 'url')], username: get(st, 'dbUsername'), password: get(st, 'dbPassword') }))
     let logSt = () => {
         let ks = iseobj(st) ? Object.keys(st) : []
         diag('st', { keys: ks.filter((v) => KEYS_KNOWN.indexOf(v) >= 0), nOther: ks.filter((v) => KEYS_KNOWN.indexOf(v) < 0).length }, () => st)
@@ -66,11 +67,13 @@ function getSettings(opt = {}) {
                 logSt()
                 throw new Error(`invalid st.dbIP`)
             }
-            if (!isnum(get(st, 'dbPort'))) {
+            if (!iseint(get(st, 'dbPort'), { use: 'port' })) {
                 logSt()
                 throw new Error(`invalid st.dbPort`)
             }
-            url = `${st.dbType}://${st.dbUsername}:${st.dbPassword}@${st.dbIP}:${st.dbPort}`
+
+            //帳密可含@:/#?%等字元, 須編碼後才組入網址, 否則無法解析或解析出不同之主機
+            url = `${st.dbType}://${encodeURIComponent(st.dbUsername)}:${encodeURIComponent(st.dbPassword)}@${st.dbIP}:${Number(st.dbPort)}`
         }
 
         //db

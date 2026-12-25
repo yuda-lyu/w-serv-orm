@@ -64,21 +64,21 @@ describe('mapOrm逐筆失敗', function() {
     })
 
     it('U03 save陣列中一筆ok為0', async function() {
-        //R01: 逐筆ok為0即reject, 訊息帶失敗筆之主鍵, 不含成功筆
+        //R01、R-MSG-01: 逐筆ok為0即reject, 訊息列失敗筆之位置, 不含成功筆
         plan.save = () => [okSave, { n: 1, nInserted: 0, nModified: 0, ok: 0, err: 'E-save' }]
         let err = await getReject(proc('save', [{ id: 's1' }, { id: 's2' }]))
-        assert.strict.equal(err, 'failed to save data: id[s2]')
+        assert.strict.equal(err, 'failed to save data: data[1]')
     })
 
     it('U04 save物件ok為0', async function() {
         //R01: 輸入為單一物件時ORM回傳長度為1之陣列, 仍須檢出
         plan.save = () => [{ n: 1, nInserted: 0, nModified: 0, ok: 0, err: 'E-save' }]
         let err = await getReject(proc('save', { id: 's1' }))
-        assert.strict.equal(err, 'failed to save data: id[s1]')
+        assert.strict.equal(err, 'failed to save data: data[0]')
     })
 
     it('U05 save未帶主鍵之筆ok為0且無err', async function() {
-        //R01: 無有效主鍵者以輸入位置標示; R07: ok為0而無err(舊版ORM)仍判失敗
+        //R-MSG-01: 訊息列輸入位置; R07: ok為0而無err(舊版ORM)仍判失敗
         plan.save = () => [okSave, { n: 1, ok: 0 }]
         let err = await getReject(proc('save', [{ id: 's1' }, { name: 'no-id' }]))
         assert.strict.equal(err, 'failed to save data: data[1]')
@@ -92,10 +92,10 @@ describe('mapOrm逐筆失敗', function() {
     })
 
     it('U07 save之ORM回傳非陣列', async function() {
-        //R07: 未依規格之ORM回傳非陣列時不檢查, 照舊回傳id
+        //R-ORM-RESULT-01: 契約為逐筆陣列; 回傳ok為1之聚合物件者無從逐筆確認, 不當成功
         plan.save = () => ({ n: 1, ok: 1 })
-        let r = await proc('save', [{ id: 's1' }])
-        assert.strict.deepEqual(r, [{ id: 's1' }])
+        let err = await getReject(proc('save', [{ id: 's1' }]))
+        assert.strict.equal(err, 'failed to save data')
     })
 
     it('U08 save多筆ok為0', async function() {
@@ -106,7 +106,7 @@ describe('mapOrm逐筆失敗', function() {
         }
         plan.save = (data) => data.map(() => ({ n: 1, nInserted: 0, nModified: 0, ok: 0, err: 'E-full' }))
         let err = await getReject(proc('save', input))
-        let ids = input.slice(0, 10).map((v) => `id[${v.id}]`).join(', ')
+        let ids = input.slice(0, 10).map((v, k) => `data[${k}]`).join(', ')
         assert.strict.equal(err, `failed to save data: ${ids}, ... (12 in total)`)
     })
 
@@ -119,17 +119,17 @@ describe('mapOrm逐筆失敗', function() {
     })
 
     it('U10 del數字主鍵ok為0', async function() {
-        //R02: del逐筆ok為0即reject; 數字主鍵依R-ID-02轉為字串後交ORM, 訊息照列
+        //R02、R-MSG-01: del逐筆ok為0即reject, 訊息列位置; 數字主鍵依R-ID-02轉為字串後交ORM
         plan.del = () => [okDel, { n: 1, nDeleted: 0, ok: 0, err: 'E-del' }]
         let err = await getReject(proc('del', [{ id: 'd1' }, { id: 123 }]))
-        assert.strict.equal(err, 'failed to delete data: id[123]')
+        assert.strict.equal(err, 'failed to delete data: data[1]')
     })
 
     it('U10b del物件輸入ok為0且無err', async function() {
         //R02: 物件輸入亦須檢出; R07: ok為0而無err仍判失敗
         plan.del = () => [{ n: 1, nDeleted: 0, ok: 0 }]
         let err = await getReject(proc('del', { id: 'd1' }))
-        assert.strict.equal(err, 'failed to delete data: id[d1]')
+        assert.strict.equal(err, 'failed to delete data: data[0]')
     })
 
     it('U11 del整批reject', async function() {
@@ -140,10 +140,10 @@ describe('mapOrm逐筆失敗', function() {
     })
 
     it('U12 del之ORM回傳非陣列', async function() {
-        //R07: 未依規格之ORM回傳非陣列時不檢查, 照舊回傳原值
+        //R-ORM-RESULT-01: 同U07
         plan.del = () => ({ n: 1, nDeleted: 1, ok: 1 })
-        let r = await proc('del', [{ id: 'd1' }])
-        assert.strict.deepEqual(r, { n: 1, nDeleted: 1, ok: 1 })
+        let err = await getReject(proc('del', [{ id: 'd1' }]))
+        assert.strict.equal(err, 'failed to delete data')
     })
 
     it('U03b save之ORM回傳聚合物件ok為0(非契約形狀)', async function() {
@@ -155,12 +155,12 @@ describe('mapOrm逐筆失敗', function() {
         assert.strict.equal(err, 'failed to save data')
     })
 
-    it('U03c save之ORM回傳非陣列且無失敗者照舊', async function() {
-        //R-ORM-RESULT-01: undefined、null、無ok鍵之物件、ok為1之聚合物件不判失敗(維持舊行為, 同U07)
+    it('U03c save之ORM回傳非陣列而沒有明確回報失敗者亦reject', async function() {
+        //R-ORM-RESULT-01: 只認明確之成功; undefined、null、無ok鍵之物件、ok為1之聚合物件皆無從逐筆確認(同U07)
         for (let rSave of [undefined, null, {}, { n: 1 }, { n: 1, ok: 1 }]) {
             plan.save = () => rSave
-            let r = await proc('save', [{ id: 's1' }])
-            assert.strict.deepEqual(r, [{ id: 's1' }], JSON.stringify(rSave))
+            let err = await getReject(proc('save', [{ id: 's1' }]))
+            assert.strict.equal(err, 'failed to save data', JSON.stringify(rSave))
         }
     })
 
@@ -173,12 +173,12 @@ describe('mapOrm逐筆失敗', function() {
         assert.strict.equal(err, 'failed to delete data')
     })
 
-    it('U12b del之ORM回傳非陣列且無失敗者照舊回傳ORM原值', async function() {
-        //R-ORM-RESULT-01: undefined、null、無ok鍵之物件、ok為1之聚合物件不判失敗(同U12)
+    it('U12b del之ORM回傳非陣列而沒有明確回報失敗者亦reject', async function() {
+        //R-ORM-RESULT-01: 同U03c
         for (let rDel of [undefined, null, {}, { n: 1 }, { n: 1, nDeleted: 1, ok: 1 }]) {
             plan.del = () => rDel
-            let r = await proc('del', [{ id: 'd1' }])
-            assert.strict.deepEqual(r, rDel, JSON.stringify(rDel))
+            let err = await getReject(proc('del', [{ id: 'd1' }]))
+            assert.strict.equal(err, 'failed to delete data', JSON.stringify(rDel))
         }
     })
 
@@ -193,12 +193,17 @@ describe('mapOrm逐筆失敗', function() {
         }
     })
 
-    it('U24b delAll之ORM回傳無失敗者照舊回傳ORM原值', async function() {
-        //R-ORM-RESULT-01: 條件無命中(n為0、ok為1)為正常結果; undefined、null、無ok鍵之物件、空陣列不判失敗
-        for (let rAll of [{ n: 0, nDeleted: 0, ok: 1 }, { n: 3, nDeleted: 3, ok: 1 }, undefined, null, {}, [], [{ ok: 1 }]]) {
+    it('U24b delAll之ORM明確回報成功者回傳ORM原值, 其餘reject', async function() {
+        //R-ORM-RESULT-01: 條件無命中(n為0、ok為1)為正常結果; 沒有明確回報ok為1者不當成功
+        for (let rAll of [{ n: 0, nDeleted: 0, ok: 1 }, { n: 3, nDeleted: 3, ok: 1 }, [{ ok: 1 }]]) {
             plan.delAll = () => rAll
             let r = await proc('delAll', { id: 'd1' })
             assert.strict.deepEqual(r, rAll, JSON.stringify(rAll))
+        }
+        for (let rAll of [undefined, null, {}, [], { n: 1 }, { ok: false }, [null, 1, 'x', {}], [{ ok: 1 }, {}]]) {
+            plan.delAll = () => rAll
+            let err = await getReject(proc('delAll', { id: 'd1' }))
+            assert.strict.equal(err, 'failed to delete data', JSON.stringify(rAll))
         }
     })
 
@@ -221,11 +226,11 @@ describe('mapOrm逐筆失敗', function() {
     })
 
     it('U13 mix全部成功', async function() {
-        //R04: mix依add、del、diff順序執行, 回傳累積之id
+        //R04: mix依add、del、diff順序執行, 回傳累積之id; 各段送入之其餘欄位皆不回傳
         plan.insert = (data) => ({ n: data.length, nInserted: data.length, ok: 1 })
         plan.del = (data) => data.map(() => okDel)
         plan.save = (data) => data.map(() => okSave)
-        let r = await proc('mix', { add: [{ id: 'a1' }], del: [{ id: 'd1' }], diff: [{ id: 'f1' }] })
+        let r = await proc('mix', { add: [{ id: 'a1', name: 'na' }], del: [{ id: 'd1', name: 'nd' }], diff: [{ id: 'f1', name: 'nf' }] })
         assert.strict.deepEqual(r, [{ id: 'a1' }, { id: 'd1' }, { id: 'f1' }])
         assert.strict.deepEqual(calls.map((v) => v.fn), ['insert', 'del', 'save'])
     })
@@ -236,12 +241,12 @@ describe('mapOrm逐筆失敗', function() {
         plan.del = () => [okDel, { n: 0, nDeleted: 0, ok: 0, err: 'E-del' }]
         plan.save = () => [{ n: 1, nInserted: 0, nModified: 0, ok: 0, err: 'E-save' }]
         let err = await getReject(proc('mix', { add: [{ id: 'a1' }], del: [{ id: 'd1' }, { id: 'd2' }], diff: [{ id: 'f1' }] }))
-        assert.strict.equal(err, 'failed to delete data: id[d2]; failed to update data: id[f1]')
+        assert.strict.equal(err, 'failed to delete data: data[1]; failed to update data: data[0]')
         assert.strict.deepEqual(calls.map((v) => v.fn), ['insert', 'del', 'save'])
     })
 
     it('U14b mix之del回傳聚合物件ok為0(非契約形狀)', async function() {
-        //R-ORM-RESULT-01(orm-run05): 無從逐筆列出, 視為該步驟整批性失敗, 固定字串立即reject, diff步驟不執行(同add; 先前之逐筆失敗僅由log輸出, 同U18)
+        //R-ORM-RESULT-01(orm-run05): 無從逐筆列出, 視為該步驟整批性失敗, 固定字串立即reject, diff步驟不執行(同add; 沒有先前之逐筆失敗故只列本步驟)
         plan.insert = (data) => ({ n: data.length, nInserted: data.length, ok: 1 })
         plan.del = () => ({ n: 1, nDeleted: 0, ok: 0, err: 'E-agg' })
         plan.save = (data) => data.map(() => okSave)
@@ -251,22 +256,27 @@ describe('mapOrm逐筆失敗', function() {
     })
 
     it('U14c mix之diff回傳聚合物件ok為0(非契約形狀)', async function() {
-        //R-ORM-RESULT-01(orm-run05): 同U14b; 先前del之逐筆失敗不影響以diff之固定字串reject
+        //R-ORM-RESULT-01(orm-run05): 同U14b; 訊息併入先前del之逐筆失敗(R-PERITEM-01)
         plan.del = () => [{ n: 0, nDeleted: 0, ok: 0, err: 'E-del' }]
         plan.save = () => ({ n: 1, nInserted: 0, nModified: 0, ok: 0, err: 'E-agg' })
         let err = await getReject(proc('mix', { del: [{ id: 'd1' }], diff: [{ id: 'f1' }] }))
-        assert.strict.equal(err, 'failed to update data')
+        assert.strict.equal(err, 'failed to delete data: data[0]; failed to update data')
         assert.strict.deepEqual(calls.map((v) => v.fn), ['del', 'save'])
     })
 
-    it('U14d mix之del與diff回傳非陣列且無失敗者照舊', async function() {
-        //R-ORM-RESULT-01: undefined、null、無ok鍵之物件、ok為1之聚合物件不判失敗
+    it('U14d mix之del或diff回傳非陣列而沒有明確回報失敗者亦立即reject, 後續步驟不執行', async function() {
+        //R-ORM-RESULT-01: 同U03c、U14b
         for (let rStep of [undefined, null, {}, { n: 1 }, { n: 1, ok: 1 }]) {
             calls = []
             plan.del = () => rStep
             plan.save = () => rStep
-            let r = await proc('mix', { del: [{ id: 'd1' }], diff: [{ id: 'f1' }] })
-            assert.strict.deepEqual(r, [{ id: 'd1' }, { id: 'f1' }], JSON.stringify(rStep))
+            let err = await getReject(proc('mix', { del: [{ id: 'd1' }], diff: [{ id: 'f1' }] }))
+            assert.strict.equal(err, 'failed to delete data', JSON.stringify(rStep))
+            assert.strict.deepEqual(calls.map((v) => v.fn), ['del'], JSON.stringify(rStep))
+            calls = []
+            plan.del = (data) => data.map(() => okDel)
+            err = await getReject(proc('mix', { del: [{ id: 'd1' }], diff: [{ id: 'f1' }] }))
+            assert.strict.equal(err, 'failed to update data', JSON.stringify(rStep))
             assert.strict.deepEqual(calls.map((v) => v.fn), ['del', 'save'], JSON.stringify(rStep))
         }
     })
@@ -276,7 +286,7 @@ describe('mapOrm逐筆失敗', function() {
         plan.del = () => [{ n: 0, nDeleted: 0, ok: 0, err: 'E-del' }]
         plan.save = (data) => data.map(() => okSave)
         let err = await getReject(proc('mix', { del: [{ id: 'd1' }], diff: [{ id: 'f1' }] }))
-        assert.strict.equal(err, 'failed to delete data: id[d1]')
+        assert.strict.equal(err, 'failed to delete data: data[0]')
         assert.strict.deepEqual(calls.map((v) => v.fn), ['del', 'save'])
     })
 
@@ -299,11 +309,11 @@ describe('mapOrm逐筆失敗', function() {
     })
 
     it('U18 mix之del有ok為0後diff整批reject', async function() {
-        //R05: 遇整批性錯誤即以該步驟之訊息reject, 先前之逐筆失敗已由log輸出
+        //R-PERITEM-01: 遇整批性錯誤即reject, 訊息併入先前之逐筆失敗
         plan.del = () => [{ n: 0, nDeleted: 0, ok: 0, err: 'E-del' }]
         plan.save = () => Promise.reject(new Error('E-batch'))
         let err = await getReject(proc('mix', { del: [{ id: 'd1' }], diff: [{ id: 'f1' }] }))
-        assert.strict.equal(err, 'failed to update data')
+        assert.strict.equal(err, 'failed to delete data: data[0]; failed to update data')
     })
 
     it('U17b mix之add聚合結果ok為0', async function() {
@@ -316,9 +326,16 @@ describe('mapOrm逐筆失敗', function() {
         assert.strict.deepEqual(calls.map((v) => v.fn), ['insert'])
     })
 
-    it('U17c mix之add略過既有主鍵或ORM回傳無失敗者照舊', async function() {
-        //R-PERITEM-01 規則4: 略過(n為0、ok為1)屬正常結果; 回傳undefined、null、無ok鍵之物件、空陣列、元素皆ok非0或非物件之陣列不判失敗
-        for (let rIns of [{ n: 0, nInserted: 0, ok: 1 }, undefined, null, [], [{ n: 1, nInserted: 1, ok: 1 }, { n: 0, nInserted: 0, ok: 1 }], [null, 1, 'x', {}], {}, { n: 1 }]) {
+    it('U17c mix之add略過既有主鍵者照舊, ORM沒有明確回報成功者立即reject而後續步驟不執行', async function() {
+        //R-PERITEM-01 規則4、R-ORM-RESULT-01: 略過(n為0、ok為1)屬正常結果; 沒有明確回報ok為1者不當成功
+        for (let rIns of [undefined, null, {}, [], { n: 1 }, { ok: false }, [null, 1, 'x', {}], [{ ok: 1 }, {}]]) {
+            calls = []
+            plan.insert = () => rIns
+            let err = await getReject(proc('mix', { add: [{ id: 'a1' }], del: [{ id: 'd1' }] }))
+            assert.strict.equal(err, 'failed to insert data', JSON.stringify(rIns))
+            assert.strict.deepEqual(calls.map((v) => v.fn), ['insert'], JSON.stringify(rIns))
+        }
+        for (let rIns of [{ n: 0, nInserted: 0, ok: 1 }, [{ n: 1, nInserted: 1, ok: 1 }, { n: 0, nInserted: 0, ok: 1 }]]) {
             calls = []
             plan.insert = () => rIns
             plan.del = (data) => data.map(() => okDel)
@@ -358,9 +375,14 @@ describe('mapOrm逐筆失敗', function() {
         assert.strict.deepEqual(calls.map((v) => v.fn), ['insert', 'insert'])
     })
 
-    it('U19c insert略過既有主鍵或ORM回傳無失敗者照舊', async function() {
-        //R-PERITEM-01 規則4: 略過(n為0、ok為1)屬正常結果, 回傳id含被略過者; 回傳undefined、null、無ok鍵之物件、空陣列、元素皆ok非0或非物件之陣列不判失敗
-        for (let rIns of [{ n: 0, nInserted: 0, ok: 1 }, undefined, null, [], [{ n: 1, nInserted: 1, ok: 1 }, { n: 0, nInserted: 0, ok: 1 }], [null, 1, 'x', {}], {}, { n: 1 }]) {
+    it('U19c insert略過既有主鍵者照舊, ORM沒有明確回報成功者reject', async function() {
+        //R-PERITEM-01 規則4、R-ORM-RESULT-01: 略過(n為0、ok為1)屬正常結果, 回傳id含被略過者; 沒有明確回報ok為1者不當成功
+        for (let rIns of [undefined, null, {}, [], { n: 1 }, { ok: false }, [null, 1, 'x', {}], [{ ok: 1 }, {}]]) {
+            plan.insert = () => rIns
+            let err = await getReject(proc('insert', [{ id: 'i1' }]))
+            assert.strict.equal(err, 'failed to insert data', JSON.stringify(rIns))
+        }
+        for (let rIns of [{ n: 0, nInserted: 0, ok: 1 }, [{ n: 1, nInserted: 1, ok: 1 }, { n: 0, nInserted: 0, ok: 1 }]]) {
             plan.insert = () => rIns
             let r = await proc('insert', [{ id: 'i1' }])
             assert.strict.deepEqual(r, [{ id: 'i1' }], JSON.stringify(rIns))
@@ -401,7 +423,7 @@ describe('mapOrm逐筆失敗', function() {
     })
 
     it('U22 錯誤原文不進reject訊息, 預設不進log, logDetail為true時進log', async function() {
-        //R06: 前端訊息只帶主鍵, 錯誤原文只在診斷輸出之細節(R-DIAG-01)
+        //R06、R-MSG-01: 前端訊息只列位置, 錯誤原文只在診斷輸出之細節(R-DIAG-01)
         plan.save = () => [{ n: 1, nInserted: 0, nModified: 0, ok: 0, err: 'E-secret-detail' }]
         for (let [opt, expectLog] of [[undefined, false], [{ logDetail: true }, true]]) {
             let procD = (mode, input) => WServOrm(ds, WOrmStub, 'stub-url', 'stub-db', opt).procOrm('u1', 'tests', mode, input)
@@ -555,15 +577,17 @@ describe('genTestData逐筆失敗', function() {
         assert.strict.equal(err.message, 'failed to write test data into table[tests]: {"n":2,"nInserted":0,"nModified":0,"ok":0,"err":"E-gen"}')
     })
 
-    it('U21c funTest之save回傳非陣列且無失敗者照舊', async function() {
-        //R-ORM-RESULT-01: undefined、null、無ok鍵之物件、ok為1之聚合物件不判失敗(同U20)
-        for (let rSave of [undefined, null, {}, { n: 2, ok: 1 }]) {
+    it('U21c funTest之save回傳非陣列而沒有明確回報失敗者亦reject, 訊息列ORM回傳原文', async function() {
+        //R-ORM-RESULT-01: 同U03c; 沒有JSON文字者(undefined)列為undefined字樣
+        for (let [rSave, txt] of [[undefined, 'undefined'], [null, 'null'], [{}, '{}'], [{ n: 2, ok: 1 }, '{"n":2,"ok":1}']]) {
             let woItems = {
                 tests: {
                     save: async () => rSave,
                 },
             }
-            await genTestData(dsGen, woItems, { mode: 'funTest', bLog: false })
+            let err = await getReject(genTestData(dsGen, woItems, { mode: 'funTest', bLog: false }))
+            assert.ok(err instanceof Error)
+            assert.strict.equal(err.message, `failed to write test data into table[tests]: ${txt}`)
         }
     })
 

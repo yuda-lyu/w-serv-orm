@@ -24,11 +24,11 @@
 
 ## 使用端與相容驗證(2026-10-13)
 
-- 使用端: w-web-sso、w-web-perm、w-web-api、w-web-task,位於 `C:\opensrc\開源-JS-411-8-w-web-<名稱>\w-web-<名稱>`.2026-10-12 之依賴範圍: sso 為 `^1.1.8`,其餘為 `^1.1.6`.
+- 使用端: w-web-sso、w-web-perm、w-web-api、w-web-task,與本套件同在各套件之共同上層資料夾內.2026-10-12 之依賴範圍: sso 為 `^1.1.8`,其餘為 `^1.1.6`.
 - 盤點使用端要搜全部 `w-serv-orm/src/` 之引用,含根目錄之 g_ 腳本、`test/tools/`、`spec/evidence/` 之取證腳本(清單見規則帳本 R-COMPAT-01).
   - 1.1.9 移除 opt 時只搜了 WServOrm,漏掉 w-web-sso 之測試直接呼叫 `getProc(mapOrm, opt)`.
   - 其後補查時,原盤點 glob(`{server,src,test}/*.mjs`)又漏了 `test/tools/unitProc.mjs` 與 `spec/evidence/*.mjs`.改為對各 repo 根目錄 Grep,只排除 node_modules、dist、docs.
-  - 在 `C:\opensrc` 根目錄 Grep 或 Glob 會逾時(約 120 個 repo).先以腳本讀各 repo 兩層內之 package.json,找出依賴本套件者,再逐一 Grep.
+  - 在各套件之共同上層資料夾 Grep 或 Glob 會逾時(約 120 個 repo).先以腳本讀各 repo 兩層內之 package.json,找出依賴本套件者,再逐一 Grep.
 - 被直接 import 之內部模組也是進入點.1.1.9 只在 WServOrm 檢查已移除之設定,直接呼叫 getProc 者被靜默忽略;w-web-sso 之取證腳本因此在 1.1.9 下,四組設定(含 `useCheckUser:true`)之五個寫入點皆印 ok,與其記載之 1.1.8 結果不符而不自知(2026-10-13 以導向 hook 指向 HEAD 之 src 實測).移除參數時,要列出收該參數之所有進入點,逐一套用.
 - 移除介面時連本套件之測試一併清: 1.1.9 移除設定後,測試仍有 38 處傳 `useCheckUser:false`,等於示範已移除之用法.
 - 刪除或改名已發布之 src 檔之前,先掃使用端之深層引用.1.1.8 開發時曾刪 `src/getItemsFail.mjs`,經複審發現 w-web-sso 引用,而改為轉出之相容檔.業主 2026-10-13 指示: 使用端皆為自有套件,不留相容檔,一律改到好.確認無引用後即刪除(該檔已刪);仍有引用者寫建議檔.

@@ -1,7 +1,6 @@
 import assert from 'assert'
 import WServOrm from '../src/WServOrm.mjs'
 import { createStub, getReject, quiet } from './tools/ormStub.mjs'
-import { addHook } from './tools/hookKit.mjs'
 import { BAD, ENTRIES } from './tools/badIds.mjs'
 
 
@@ -211,7 +210,7 @@ describe('第568項: 主鍵給了而無效者整批拒絕, 不補新主鍵(R-ID-
     it('B09 擴充函數(前處理)產生之無效主鍵亦拒絕, ORM不被呼叫', async function() {
         //規則5: 檢查位於mapOrm, 擴充函數之前處理在其之前執行, 其產出之列與呼叫端之列同樣受檢
         let so = WServOrm(dsStr, st.WOrmStub, 'u', 'd')
-        await addHook(so, 'addFunPreProcessing', ({ input }) => ({ input: [...input, { id: {}, name: 'hook' }] }))
+        so.addFunPreProcessing(({ input }) => ({ input: [...input, { id: {}, name: 'hook' }] }))
         let err = await quiet(() => getReject(so.procOrm('u1', 'tests', 'insert', [{ id: 'a1', name: 'n0' }])))
         assert.strictEqual(err, 'failed to insert data, invalid id: data[1]')
         assert.strictEqual(st.calls.length, 0)

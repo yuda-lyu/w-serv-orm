@@ -3,14 +3,13 @@ import WServOrm from '../src/WServOrm.mjs'
 import { buildBaseline } from '../src/baseline.mjs'
 import { createMemOrm } from './tools/memOrm.mjs'
 import { getReject, quiet } from './tools/ormStub.mjs'
-import { addHook } from './tools/hookKit.mjs'
 
 
 //規格: 多人同時編輯之寫入契約 §6、§7、V1、V6、V7、V12、V13、V14; 規則帳本 R-LOCK-01、R-GUARD-01、R-ONLYMOD-01
 //以有狀態之記憶體ORM(test/tools/memOrm.mjs)驗證表鎖、guardWrite與procOrm之opt(mustExist); 真後端(lowdb)見 api-guard.test.mjs
 //
-//規格句對照(spec = C:\opensrcOper\dspec\多人同時編輯之寫入契約.md):
-//  L01-L07 §7「每表一鍵; 每個 w-serv-orm 實例一個鎖管理器(withTabLocks). 多表依表名碼元排序取鎖」「不可重入」
+//規格句對照(spec = 跨套件規格〈多人同時編輯之寫入契約〉):
+//  L01-L08 §7「每表一鍵; 每個 w-serv-orm 實例一個鎖管理器(withTabLocks). 多表依表名碼元排序取鎖」「不可重入」; 等候上限見 unit-lockwait.test.mjs
 //  W01-W03 §6「原子: 讀取、比對、diff、寫入在同一表鎖內(guardWrite)」、V1「B 以舊基準存 → 整次拒收、零寫入」  W04 V12「清單頁多列提交其中一列過期 → 零寫入」
 //  W05 §1「不帶基準之寫入照常寫入」(仍取鎖)  W06 §5「不識之格式或版本一律拒收 baselineFormat, 不得降級為不帶基準」、V13  W07 §5「逐列存檔之基準」、V6、§6「rowNotFound」
 //  W11-W12 V14「比對與寫入間插入他人寫入(含同步、系統直寫) → 不可能發生(同鎖)」、V2
@@ -30,14 +29,14 @@ function withTimeout(pm, ms, label) {
 
 let KEYS = ['id', 'name', 'order', 'timeUpdate', 'userIdUpdate']
 
-//mkSo: 建立實例; names為資料表名, 各表之keys同
-function mkSo(names = ['a', 'b', 'c']) {
+//mkSo: 建立實例; names為資料表名, 各表之keys同; opt為WServOrm之第5參數
+function mkSo(names = ['a', 'b', 'c'], opt = {}) {
     let ds = {}
     for (let n of names) {
         ds[n] = { keys: KEYS }
     }
     let m = createMemOrm()
-    let so = WServOrm(ds, m.WOrmMem, './unused', 'db')
+    let so = WServOrm(ds, m.WOrmMem, './unused', 'db', opt)
     return { so, m }
 }
 
@@ -199,49 +198,38 @@ describe('withTabLocks 每實例共用表鎖(規格 §7)', function() {
         assert.deepStrictEqual(log.slice(0, 2), ['p:in', 'q:in'])
     })
 
-    it('L07 不可重入(JSDoc載明之限制): fn內對同表再取鎖永不返回, 而非重入', async function() {
-        let { so } = mkSo()
-        let settled = false
-        let p = so.withTabLocks(['a'], async () => {
-            await so.withTabLocks(['a'], async () => 1)
+    it('L07 不可重入(JSDoc載明之限制): fn內對同表再取鎖不是重入, 內層等到opt.lockWaitMs後reject lockWaitTimeout, 其函數不執行', async function() {
+        let { so } = mkSo(['a'], { lockWaitMs: 30, funLog: () => {} })
+        let ran = 0
+        let err = await getReject(withTimeout(so.withTabLocks(['a'], async () => {
+            await so.withTabLocks(['a'], async () => {
+                ran++
+            })
             return 2
-        })
-        p.then(() => {
-            settled = true
-        }, () => {
-            settled = true
-        })
-        await wait(150)
-        assert.strict.equal(settled, false)
+        }), 5000, '同表重入'))
+        assert.strict.equal(err.message, 'lockWaitTimeout')
+        assert.strict.equal(ran, 0)
         //不同表且依全域遞增序(先a後b)巢狀: 單獨一組可完成(不保證與其他呼叫交錯時不死結, 見L08)
         let { so: so2 } = mkSo()
         let r = await withTimeout(so2.withTabLocks(['a'], () => so2.withTabLocks(['b'], async () => 'nested-other')), 1000, '巢狀不同表')
         assert.strict.equal(r, 'nested-other')
     })
 
-    it('L08 跨層巢狀取不同表之死結(JSDoc與README載明之限制, 外審sol#7): 兩呼叫一個先持b再等a、一個先持a再等b, 各自排序無法修正跨層次序; 巢狀只能依全域遞增序, 或一次宣告全部表', async function() {
-        let { so } = mkSo(['a', 'b'])
-        let settled = 0
+    it('L08 跨層巢狀取不同表之死結(JSDoc與README載明之限制, 外審sol#7): 兩呼叫一個先持b再等a、一個先持a再等b, 各自排序無法修正跨層次序, 至少一方以lockWaitTimeout結束且兩方皆返回; 巢狀只能依全域遞增序, 或一次宣告全部表', async function() {
+        let { so } = mkSo(['a', 'b'], { lockWaitMs: 60, funLog: () => {} })
         let hold = () => wait(40)
         //呼叫1: 外層持 b, 內層再取 a(降序); 呼叫2: 外層持 a, 內層再取 b(升序)
-        so.withTabLocks(['b'], async () => {
+        let one = so.withTabLocks(['b'], async () => {
             await hold()
-            await so.withTabLocks(['a'], async () => 1)
-        }).then(() => {
-            settled++
-        }, () => {
-            settled++
+            return so.withTabLocks(['a'], async () => 1)
         })
-        so.withTabLocks(['a'], async () => {
+        let two = so.withTabLocks(['a'], async () => {
             await hold()
-            await so.withTabLocks(['b'], async () => 2)
-        }).then(() => {
-            settled++
-        }, () => {
-            settled++
+            return so.withTabLocks(['b'], async () => 2)
         })
-        await wait(250)
-        assert.strict.equal(settled, 0, '兩呼叫互等, 皆未返回(降序之巢狀取鎖為使用端之錯)')
+        let outs = await withTimeout(Promise.allSettled([one, two]), 5000, '巢狀次序相反')
+        let fails = outs.filter((v) => v.status === 'rejected').map((v) => v.reason.message)
+        assert.ok(fails.length > 0 && fails.every((v) => v === 'lockWaitTimeout'), `降序之巢狀取鎖為使用端之錯: ${JSON.stringify(fails)}`)
 
         //正確作法: 一次宣告全部表(內部依碼元序取鎖), 交錯呼叫皆完成
         let { so: so2 } = mkSo(['a', 'b'])
@@ -456,7 +444,7 @@ describe('guardWrite 原子防護(規格 §6、V1、V12、V13、V14)', function(
             assert.ok(e instanceof Error && re.test(e.message), `${e.message} 不符 ${re}`)
         }
         //未帶基準而給了無效契約者亦檢查(及早發現使用端之錯誤)
-        let e = await getReject(so.guardWrite({ tables: ['a'], read: read(so), contract: { pk: 'id' }, write: () => 1 }))
+        let e = await getReject(so.guardWrite({ tables: ['a'], read: read(so), baseline: undefined, contract: { pk: 'id' }, write: () => 1 }))
         assert.ok(/invalid contract/.test(e.message))
         assert.strict.equal(await withTimeout(so.guardWrite({ tables: ['a'], read: read(so), write: () => 'free' }), 1000, '被拒之呼叫不得占鎖'), 'free')
     })
@@ -733,7 +721,7 @@ describe('procOrm opt: mustExist 只改不增與刪除未命中(規格 §6、V6�
         assert.deepStrictEqual(await p('save', [{ id: 'r1', name: 'x' }], { mustExist: true }), [{ id: 'r1' }])
         //save: ok為0之逐筆失敗仍走既有之失敗字串(不被誤判為rowNotFound)
         m.plan.save = each(() => ({ n: 0, nInserted: 0, nModified: 0, ok: 0, err: 'boom' }))
-        assert.strict.equal(await quiet(() => getReject(p('save', [{ id: 'r1', name: 'x' }], { mustExist: true }))), 'failed to save data: id[r1]')
+        assert.strict.equal(await quiet(() => getReject(p('save', [{ id: 'r1', name: 'x' }], { mustExist: true }))), 'failed to save data: data[0]')
 
         //del: n與nDeleted各自為0皆算未命中; 兩者皆為正才算命中; 省略其中一鍵者以另一鍵判定
         for (let [res, expectKey] of [
@@ -830,17 +818,15 @@ describe('procOrm opt: mustExist 只改不增與刪除未命中(規格 §6、V6�
     it('M12b 無效opt先於擴充函數驗證(外審sol#3): 註冊有副作用之check與前處理時, 無效opt仍固定字串拒收, 擴充函數0次呼叫、ORM 0次呼叫; check拋錯亦不遮蔽固定拒收字串', async function() {
         let { so, m } = mkSo()
         let called = []
-        await Promise.all([
-            addHook(so, 'addFunCheck', () => {
-                called.push('check')
-                throw new Error('check would reject first')
-            }),
-            addHook(so, 'addFunPreProcessing', async (x) => {
-                called.push('pre')
-                await so.woItems.a.save({ id: 'side-effect' })
-                return { input: x.input }
-            }),
-        ])
+        so.addFunCheck(() => {
+            called.push('check')
+            throw new Error('check would reject first')
+        })
+        so.addFunPreProcessing(async (x) => {
+            called.push('pre')
+            await so.woItems.a.save({ id: 'side-effect' })
+            return { input: x.input }
+        })
         m.reset()
         for (let opt of [{ mustExist: 'true' }, { mustexist: true }, 'x', { mustExist: true, extra: 1 }]) {
             let err = await quiet(() => getReject(so.procOrm('u', 'a', 'save', [{ id: 'r1', name: 'A' }], opt)))
@@ -876,20 +862,18 @@ describe('procOrm opt: mustExist 只改不增與刪除未命中(規格 §6、V6�
         let { so } = mkSo()
         await so.procOrm('u', 'a', 'save', [{ id: 'r1', name: 'A' }, { id: 'r2', name: 'B' }])
         let seen = []
-        //擴充函數註冊後約1毫秒生效, 以onTrace之active事件同步
-        await Promise.all([
-            addHook(so, 'addFunCheck', (x) => {
-                seen.push(`check:${Object.keys(x).sort().join(',')}`)
-            }),
-            addHook(so, 'addFunPreProcessing', (x) => {
-                seen.push(`pre:${Object.keys(x).sort().join(',')}`)
-                return { input: x.input }
-            }),
-            addHook(so, 'addFunPostProcessing', (x) => {
-                seen.push(`post:${Object.keys(x).sort().join(',')}`)
-                return x.output
-            }),
-        ])
+        so.addFunCheck((x) => {
+            seen.push(`check:${Object.keys(x).sort().join(',')}`)
+            return true
+        })
+        so.addFunPreProcessing((x) => {
+            seen.push(`pre:${Object.keys(x).sort().join(',')}`)
+            return { input: x.input }
+        })
+        so.addFunPostProcessing((x) => {
+            seen.push(`post:${Object.keys(x).sort().join(',')}`)
+            return x.output
+        })
         let r = await so.procOrm('u', 'a', 'save', [{ id: 'r1', name: 'A2' }], { mustExist: true })
         assert.deepStrictEqual(r, [{ id: 'r1' }])
         let r2 = await so.procOrm('u', 'a', 'del', [{ id: 'r2' }], { mustExist: true })
@@ -903,13 +887,11 @@ describe('procOrm opt: mustExist 只改不增與刪除未命中(規格 §6、V6�
         let { so, m } = mkSo()
         await so.procOrm('u', 'a', 'save', [{ id: 'r1', name: 'A' }])
         let calledPost = 0
-        await Promise.all([
-            addHook(so, 'addFunPreProcessing', (x) => ({ input: x.input.map((v) => ({ ...v, id: 'ghost-by-hook' })) })),
-            addHook(so, 'addFunPostProcessing', (x) => {
-                calledPost++
-                return x.output
-            }),
-        ])
+        so.addFunPreProcessing((x) => ({ input: x.input.map((v) => ({ ...v, id: 'ghost-by-hook' })) }))
+        so.addFunPostProcessing((x) => {
+            calledPost++
+            return x.output
+        })
         m.reset()
         let err = await quiet(() => getReject(so.procOrm('u', 'a', 'save', [{ id: 'r1', name: 'A' }], { mustExist: true })))
         assert.strict.equal(err, 'rowNotFound', '前處理改寫後之id不存在')
@@ -943,8 +925,8 @@ describe('procOrm opt: mustExist 只改不增與刪除未命中(規格 §6、V6�
         assert.strict.equal(m.rows('a').length, 0)
         //拒收字串(既有)
         assert.strict.equal(await quiet(() => getReject(p('save', 'not-an-array'))), 'failed to save data, not an object: data[0]')
-        assert.strict.equal(await quiet(() => getReject(p('nope', []))), 'invalid mode: nope')
-        assert.strict.equal(await quiet(() => getReject(so.procOrm('u1', 'zzz', 'select', {}))), 'can not find table[zzz] in ORM')
+        assert.strict.equal(await quiet(() => getReject(p('nope', []))), 'invalid mode: must be select, insert, save, del, delAll or mix')
+        assert.strict.equal(await quiet(() => getReject(so.procOrm('u1', 'zzz', 'select', {}))), 'can not find table in ORM')
         //四參數、第5參數為undefined或null: ORM之save皆為單參數呼叫, 無額外select
         for (let args of [[], [undefined], [null]]) {
             m.reset()

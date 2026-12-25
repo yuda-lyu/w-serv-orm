@@ -5,7 +5,6 @@ import util from 'util'
 import WServOrm from '../src/WServOrm.mjs'
 import getMapOrm from '../src/getMapOrm.mjs'
 import { createStub, getReject, quiet, same, mkForgedObjProto as mkForged12 } from './tools/ormStub.mjs'
-import { addHook } from './tools/hookKit.mjs'
 import { cpuMs } from './tools/cpuBound.mjs'
 
 
@@ -191,8 +190,9 @@ describe('R-OBJ-01 使用端物件之迭代與複製', function() {
         //R-OBJ-01 依據: S5「授權所見即執行所用」在ORM邊界須成立
         let so = WServOrm(dsStr, WOrmStub, 'u', 'd')
         let seen = []
-        await addHook(so, 'addFunCheck', ({ input }) => {
+        so.addFunCheck(({ input }) => {
             seen.push(clone(input))
+            return true
         })
         let list = finds.filter(([, expectCast]) => expectCast === undefined).map(([f]) => f)
         for (let f of list) {
@@ -612,7 +612,7 @@ describe('R-INPUT-01 規則3 select與delAll之find須為物件', function() {
         let err = await quiet(() => getReject(so.procOrm('u1', 'tests', 'select', 'SECRET-VALUE')))
         assert.strictEqual(typeof err, 'string')
         assert.ok(!err.includes('SECRET'), err)
-        await addHook(so, 'addFunPreProcessing', ({ input }) => ({ input: input === undefined ? null : input }))
+        so.addFunPreProcessing(({ input }) => ({ input: input === undefined ? null : input }))
         let err2 = await quiet(() => getReject(so.procOrm('u1', 'tests', 'select')))
         assert.strictEqual(err2, 'invalid find of select, need an object')
         assert.deepStrictEqual(calls, [])
@@ -1230,11 +1230,11 @@ describe('R-INPUT-01 規則5 woName須為woItems之自有字串屬性', function
             for (let [mode, input] of modes) {
                 for (let name of names) {
                     let err = await quiet(() => getReject(proc('u1', name, mode, input)))
-                    assert.strictEqual(err, `can not find table[${name}] in ORM`, `${kind} ${mode} ${name}`)
+                    assert.strictEqual(err, 'can not find table in ORM', `${kind} ${mode} ${name}`)
                 }
                 for (let name of nonStrings) {
                     let err = await quiet(() => getReject(proc('u1', name, mode, input)))
-                    assert.strictEqual(err, 'can not find table[] in ORM', `${kind} ${mode} ${String(name)}`)
+                    assert.strictEqual(err, 'can not find table in ORM', `${kind} ${mode} ${String(name)}`)
                 }
             }
             assert.deepStrictEqual(calls, [], `${kind} ORM不應被呼叫`)
@@ -1379,15 +1379,16 @@ describe('R-ERR-01 規則5 邊界保證: mapOrm 之非字串例外一律轉為�
 
     let FIXED = 'failed to process input'
 
-    it('C01 mode為物件、Symbol或null原型物件: 以固定字串reject(原 invalid mode 之字串轉換拋TypeError)', async function() {
-        //R-ERR-01 規則5(外審 opus 二輪 F8): 與T5同類, 使用端值直接進模板字串
+    it('C01 mode為物件、Symbol或null原型物件: 與其他無效mode同一固定字串reject, 不將其轉為字串', async function() {
+        //R-ERR-01 規則5(外審 opus 二輪 F8): 原將使用端值放入模板字串而拋TypeError; R-MSG-01 規則2: 訊息不回顯輸入值, 故不再有字串轉換
+        let MODE = 'invalid mode: must be select, insert, save, del, delAll or mix'
         for (let { kind, proc } of getKinds()) {
             for (let mode of [parse('{"toString":1}'), Symbol('x'), Object.create(null)]) {
                 let err = await quiet(() => getReject(proc('u1', 'tests', mode, {})))
-                assert.strictEqual(err, FIXED, `${kind} ${String(typeof mode)}`)
+                assert.strictEqual(err, MODE, `${kind} ${String(typeof mode)}`)
             }
-            //對照: 可轉字串者維持既有之 invalid mode 訊息
-            assert.strictEqual(await quiet(() => getReject(proc('u1', 'tests', 'nope', {}))), 'invalid mode: nope', kind)
+            //對照: 可轉字串者為同一訊息
+            assert.strictEqual(await quiet(() => getReject(proc('u1', 'tests', 'nope', {}))), MODE, kind)
         }
         assert.deepStrictEqual(calls, [], 'ORM不應被呼叫')
     })

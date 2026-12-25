@@ -3,7 +3,6 @@ import WServOrm from '../src/WServOrm.mjs'
 import getMapOrm from '../src/getMapOrm.mjs'
 import getProc from '../src/getProc.mjs'
 import checkOptRemoved from '../src/checkOptRemoved.mjs'
-import { addHook, settle } from './tools/hookKit.mjs'
 
 
 //替身ORM工廠: 以name辨識所屬實例, 呼叫紀錄寫入log; 回傳形狀依w-orm系列規格(save、del回逐筆陣列, insert回聚合物件)
@@ -127,26 +126,25 @@ describe('WServOrm實例互不干擾', function() {
     })
 
     it('I05 三種hook各自屬於所註冊之實例', async function() {
-        //R1、R4: 雙向隔離; 註冊後約1ms生效, 以onTrace之active事件同步
+        //R1、R4: 雙向隔離
         let log = []
         let calls = []
         let A = WServOrm(dsAll, mkWOrm('A', log), 'url-a', 'db-a')
         let B = WServOrm(dsAll, mkWOrm('B', log), 'url-b', 'db-b')
-        let ps = []
         for (let [name, ins] of [['A', A], ['B', B]]) {
-            ps.push(addHook(ins, 'addFunCheck', () => {
+            ins.addFunCheck(() => {
                 calls.push(`${name}-check`)
-            }))
-            ps.push(addHook(ins, 'addFunPreProcessing', (p) => {
+                return true
+            })
+            ins.addFunPreProcessing((p) => {
                 calls.push(`${name}-pre`)
                 return p
-            }))
-            ps.push(addHook(ins, 'addFunPostProcessing', (p) => {
+            })
+            ins.addFunPostProcessing((p) => {
                 calls.push(`${name}-post`)
                 return p.output
-            }))
+            })
         }
-        await Promise.all(ps)
         await A.procOrm('u1', 'tests', 'select', {})
         assert.strict.deepEqual(calls, ['A-check', 'A-pre', 'A-post'])
         calls.length = 0
@@ -159,8 +157,9 @@ describe('WServOrm實例互不干擾', function() {
         let log = []
         let calls = []
         let A = WServOrm(dsAll, mkWOrm('A', log), 'url-a', 'db-a')
-        await addHook(A, 'addFunCheck', () => {
+        A.addFunCheck(() => {
             calls.push('A-check')
+            return true
         })
         let C = WServOrm(dsAll, mkWOrm('C', log), 'url-c', 'db-c')
         await C.procOrm('u1', 'tests', 'select', {})
@@ -189,19 +188,18 @@ describe('WServOrm實例互不干擾', function() {
         //R3: 隨useCheckUser移除, 參數物件只含woName、userId、mode、input, 後處理另含output
         let A = WServOrm(dsAll, mkWOrm('A', []), 'url-a', 'db-a')
         let ks = {}
-        await Promise.all([
-            addHook(A, 'addFunCheck', (p) => {
-                ks.check = Object.keys(p)
-            }),
-            addHook(A, 'addFunPreProcessing', (p) => {
-                ks.pre = Object.keys(p)
-                return p
-            }),
-            addHook(A, 'addFunPostProcessing', (p) => {
-                ks.post = Object.keys(p)
-                return p.output
-            }),
-        ])
+        A.addFunCheck((p) => {
+            ks.check = Object.keys(p)
+            return true
+        })
+        A.addFunPreProcessing((p) => {
+            ks.pre = Object.keys(p)
+            return p
+        })
+        A.addFunPostProcessing((p) => {
+            ks.post = Object.keys(p)
+            return p.output
+        })
         await A.procOrm('u1', 'tests', 'select', {})
         assert.strict.deepEqual(ks, {
             check: ['woName', 'userId', 'mode', 'input'],
@@ -222,9 +220,10 @@ describe('WServOrm實例互不干擾', function() {
             enter = resolve
         })
         let A = WServOrm(dsAll, mkWOrm('A', log), 'url-a', 'db-a')
-        await addHook(A, 'addFunCheck', async () => {
+        A.addFunCheck(async () => {
             enter()
             await gate
+            return true
         })
         let pA = A.procOrm('u1', 'tests', 'select', {})
         await pmEnter //A之check已進入(呼叫進行中), 以check自身之事件同步
@@ -316,12 +315,12 @@ describe('procOrm後處理', function() {
         let calls = []
         let save = (d) => d.map((v, k) => (k === 1 ? { n: 1, ok: 0, err: 'E' } : { n: 1, ok: 1 }))
         let A = WServOrm(dsAll, mkWOrm('A', log, { save }), 'url-a', 'db-a')
-        await addHook(A, 'addFunPostProcessing', (p) => {
+        A.addFunPostProcessing((p) => {
             calls.push(p.mode)
             return p.output
         })
         let err = await getReject(A.procOrm('u1', 'tests', 'save', [{ id: 'a' }, { id: 'b' }]))
-        assert.strict.equal(err, 'failed to save data: id[b]')
+        assert.strict.equal(err, 'failed to save data: data[1]')
         assert.strict.deepEqual(calls, [])
         await A.procOrm('u1', 'tests', 'select', {})
         assert.strict.deepEqual(calls, ['select'])
@@ -361,8 +360,8 @@ describe('mapOrm之log標籤與訊息', function() {
         assert.strict.deepEqual(logs.map((v) => v[0]), ['tests.adjustData catch', 'tests.adjustData catch', 'tests.adjustData catch'])
     })
 
-    it('T01 失敗筆主鍵超過100字元時訊息內截斷且log保留全文(opt.logDetail為true時, R-DIAG-01)', async function() {
-        //R7: 截為100字元(含「…」), 恰為100字元者不截斷; 診斷輸出預設不含主鍵, 全文在細節(logDetail為true時進console)
+    it('T01 失敗筆之超長主鍵不出現於訊息(只列位置), log保留全文(opt.logDetail為true時, R-DIAG-01)', async function() {
+        //R-MSG-01: 逐筆失敗之訊息只列位置; 診斷輸出預設不含主鍵, 全文在細節(logDetail為true時進console)
         let id150 = 'k'.repeat(150)
         let id100 = 'm'.repeat(100)
         let save = (d) => d.map(() => ({ n: 1, ok: 0, err: 'E' }))
@@ -373,8 +372,8 @@ describe('mapOrm之log標籤與訊息', function() {
             err1 = await getReject(A.procOrm('u1', 'tests', 'save', [{ id: id150 }]))
             err2 = await getReject(A.procOrm('u1', 'tests', 'save', [{ id: id100 }]))
         })
-        assert.strict.equal(err1, `failed to save data: id[${'k'.repeat(99)}…]`)
-        assert.strict.equal(err2, `failed to save data: id[${id100}]`)
+        assert.strict.equal(err1, 'failed to save data: data[0]')
+        assert.strict.equal(err2, 'failed to save data: data[0]')
         assert.ok(JSON.stringify(logs).includes(id150))
     })
 
@@ -473,10 +472,8 @@ describe('hook串接與註冊', function() {
         //D3: 每個後處理皆收參數物件, output為前一個之回傳值
         let log = []
         let A = WServOrm(dsTwo, mkWOrm('A', log), 'url-a', 'db-a')
-        await Promise.all([
-            addHook(A, 'addFunPostProcessing', ({ woName, output }) => (woName !== 'users' ? output : output.map((v) => ({ ...v, tagA: 1 })))),
-            addHook(A, 'addFunPostProcessing', ({ woName, output }) => (woName !== 'items' ? output : output.map((v) => ({ ...v, tagB: 1 })))),
-        ])
+        A.addFunPostProcessing(({ woName, output }) => (woName !== 'users' ? output : output.map((v) => ({ ...v, tagA: 1 }))))
+        A.addFunPostProcessing(({ woName, output }) => (woName !== 'items' ? output : output.map((v) => ({ ...v, tagB: 1 }))))
         let rU = await A.procOrm('u1', 'users', 'select', {})
         let rI = await A.procOrm('u1', 'items', 'select', {})
         assert.ok(rU.every((v) => v.tagA === 1 && !('tagB' in v)))
@@ -487,27 +484,23 @@ describe('hook串接與註冊', function() {
         //D3: 不加特例; 某個拋錯則procOrm reject且後續不執行
         let calls = []
         let A = WServOrm(dsAll, mkWOrm('A', []), 'url-a', 'db-a')
-        await Promise.all([
-            addHook(A, 'addFunPostProcessing', () => undefined),
-            addHook(A, 'addFunPostProcessing', (p) => {
-                calls.push(p.output)
-                return p.output
-            }),
-        ])
+        A.addFunPostProcessing(() => undefined)
+        A.addFunPostProcessing((p) => {
+            calls.push(p.output)
+            return p.output
+        })
         let r = await A.procOrm('u1', 'tests', 'select', {})
         assert.strict.equal(r, undefined)
         assert.strict.deepEqual(calls, [undefined])
         let B = WServOrm(dsAll, mkWOrm('B', []), 'url-b', 'db-b')
         let after = []
-        await Promise.all([
-            addHook(B, 'addFunPostProcessing', () => {
-                throw new Error('E-post')
-            }),
-            addHook(B, 'addFunPostProcessing', (p) => {
-                after.push(1)
-                return p.output
-            }),
-        ])
+        B.addFunPostProcessing(() => {
+            throw new Error('E-post')
+        })
+        B.addFunPostProcessing((p) => {
+            after.push(1)
+            return p.output
+        })
         let err = await getReject(B.procOrm('u1', 'tests', 'select', {}))
         assert.ok(String(err).includes('E-post'))
         assert.strict.deepEqual(after, [])
@@ -518,13 +511,11 @@ describe('hook串接與註冊', function() {
         let log = []
         let seen = []
         let A = WServOrm(dsTwo, mkWOrm('A', log), 'url-a', 'db-a')
-        await Promise.all([
-            addHook(A, 'addFunPreProcessing', (p) => ({ input: p.input.map((v) => ({ ...v, preA: 1 })) })),
-            addHook(A, 'addFunPreProcessing', (p) => {
-                seen.push(p.woName)
-                return { ...p, input: p.input.map((v) => ({ ...v, preB: 1 })) }
-            }),
-        ])
+        A.addFunPreProcessing((p) => ({ input: p.input.map((v) => ({ ...v, preA: 1 })) }))
+        A.addFunPreProcessing((p) => {
+            seen.push(p.woName)
+            return { ...p, input: p.input.map((v) => ({ ...v, preB: 1 })) }
+        })
         await A.procOrm('u1', 'users', 'save', [{ id: 'x' }])
         assert.strict.deepEqual(seen, ['users'])
         assert.strict.equal(log[0].data[0].preA, 1)
@@ -536,7 +527,7 @@ describe('hook串接與註冊', function() {
         for (let bad of [undefined, [1], { woName: 'tests' }]) {
             let log = []
             let A = WServOrm(dsAll, mkWOrm('A', log), 'url-a', 'db-a')
-            await addHook(A, 'addFunPreProcessing', () => bad)
+            A.addFunPreProcessing(() => bad)
             let err = await getReject(A.procOrm('u1', 'tests', 'select', {}))
             assert.strict.equal(err, 'invalid return of pre-processing, need an object with input')
             assert.strict.deepEqual(log, [])
@@ -555,7 +546,7 @@ describe('hook串接與註冊', function() {
             enter = resolve
         })
         let A = WServOrm(dsAll, mkWOrm('A', []), 'url-a', 'db-a')
-        await addHook(A, 'addFunPostProcessing', async (p) => {
+        A.addFunPostProcessing(async (p) => {
             calls.push('h1')
             enter()
             await gate
@@ -563,7 +554,7 @@ describe('hook串接與註冊', function() {
         })
         let pm = A.procOrm('u1', 'tests', 'select', {})
         await pmEnter //h1已進入(後處理階段已取快照), 以h1自身之事件同步
-        await addHook(A, 'addFunPostProcessing', (p) => {
+        A.addFunPostProcessing((p) => {
             calls.push('h2')
             return p.output
         })
@@ -583,14 +574,12 @@ describe('hook串接與註冊', function() {
             }
         }
         let B = WServOrm(dsAll, mkWOrm('B', []), 'url-b', 'db-b')
-        let ps = []
         for (let k of ['addFunCheck', 'addFunPreProcessing', 'addFunPostProcessing']) {
-            ps.push(addHook(B, k, function(p) {
-                return k === 'addFunCheck' ? undefined : (k === 'addFunPreProcessing' ? p : p.output)
-            }))
-            ps.push(addHook(B, k, async (p) => (k === 'addFunCheck' ? undefined : (k === 'addFunPreProcessing' ? p : p.output))))
+            B[k](function(p) {
+                return k === 'addFunCheck' ? true : (k === 'addFunPreProcessing' ? p : p.output)
+            })
+            B[k](async (p) => (k === 'addFunCheck' ? true : (k === 'addFunPreProcessing' ? p : p.output)))
         }
-        await Promise.all(ps)
         let r = await B.procOrm('u1', 'tests', 'select', {})
         assert.strict.equal(r.length, 2)
     })
@@ -602,7 +591,6 @@ describe('hook串接與註冊', function() {
             A.addFunCheck(null)
         }
         catch (e) {}
-        await settle(A) //註冊失敗不應排定任何生效, 以後註冊之無作用check之生效事件為屏障(同為1ms計時器, 依註冊先後生效)
         let err = await getReject(A.procOrm('u1', 'tests', 'select', {}))
         assert.ok(String(err).includes('addFunCheck'))
         //錯誤型別: 守門於procOrm內reject, 與procOrm其餘拒絕一致為字串
@@ -614,7 +602,6 @@ describe('hook串接與註冊', function() {
             }
             catch (e) {}
         }
-        await settle(B)
         let r = await B.procOrm('u1', 'tests', 'select', {})
         assert.strict.equal(r.length, 2)
     })

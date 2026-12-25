@@ -10,7 +10,7 @@ import { getReject, quiet } from './tools/ormStub.mjs'
 //規格: 多人同時編輯之寫入契約 V2、V4、V5、V6、V7、V9、V10、V14; 規則帳本 R-GUARD-01、R-ONLYMOD-01
 //以真ORM(w-orm-lowdb)經procOrm、withTabLocks、guardWrite驗證只改不增、刪除未命中、鎖內原子與基準之傳輸等價; 替身ORM版(含逐筆事後偵測、opt驗證)見 unit-guard.test.mjs
 //
-//規格句對照(spec = C:\opensrcOper\dspec\多人同時編輯之寫入契約.md §13 驗收):
+//規格句對照(spec = 主控dspec〈多人同時編輯之寫入契約〉§13 驗收):
 //  R01-R04、R06 V6「修改時該列已被刪 → rowNotFound, 列不復活」  R05、R08 V7「刪除已不存在之列(帶或不帶基準) → rowNotFound」  R07 §5「逐列存檔之基準」、V6
 //  R09 V10「前端算之基準(經實際傳輸路徑)＝伺服端新鮮讀取所算」、V5「系統寫伺服器專有欄位後, 後台存檔可存, 且該欄維持系統所寫之值」
 //  R10 V2/V3/V4「外部同步相同內容基準不變 / 改變內容被拒 / 系統直寫雙方欄位後舊基準被拒」  R11 V9「他人重排被拒 / 系統重編號可存」

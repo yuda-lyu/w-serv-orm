@@ -1,6 +1,6 @@
 # 規則帳本(破壞性變更紀錄、其他已知限制與 delAll 使用須知)
 
-本檔為 `rulebook.md` 之分檔(2026-10-22 依全域 §14 整理: 各節原文逐字搬移,節號與標題不變,未刪改)。索引與共通事項(系列規格、測試與 lint 指令、行號基準)見 `rulebook.md`。
+本檔為 `rulebook.md` 之分檔(2026-10-22 依全域 §14 整理: 各節原文逐字搬移,節號與標題不變,未刪改)。索引與共通事項(系列規格、測試與 lint 指令、站點之寫法)見 `rulebook.md`。
 
 ## 破壞性變更紀錄
 
@@ -68,11 +68,25 @@
 
 - 2026-12-01 第 798 項①(sv798,未提交、未發布; `package.json` 版本與 `script.txt` 未動): **只增測試與文件,`src/` 0 改動、h1 與匯出不變**.`test/unit-baseline.test.mjs` 新增 V00-V08(9 案)釘住 `isPlainObj` 之凍結收拒向量(欄位值與契約兩處呼叫點;7 類與 wsemi 語意不同之輸入),補 so789 所列之缺口;R-BASELINE-01 補〈凍結之收拒向量〉表並改寫已知限制.測試內新增一行 `import * as nsMod from '../src/safeKeys.mjs'`(取模組命名空間物件為輸入).
 
+- 2026-12-24 第 1533、1538、1058 項屬本套件之部分(so1533;晚於 1.1.94;版本與 `script.txt` 未動): **沒有明確放行、沒有明確回報成功者一律拒絕**.逐條之 Before、Now、What to do 見 README〈Breaking changes〉最前一節,規則見 R-HOOK-01 規則 2、3(檢查恰為 `true` 才放行、時限、即時生效)、R-GUARD-01 規則 6-8(未知鍵、存取器、`baseline` 鍵必寫)、R-LOCK-01 規則 5(等候上限)、R-ORM-RESULT-01 規則 1、2(只認 `ok === 1`)、R-MSG-01 規則 2、3(不回顯表名、mode、主鍵)、R-DB-01 規則 2、3(備份還原).
+  - 改變先前裁定者兩處: 「非契約形狀之 ORM 回傳維持不檢查」(2026-10-23)改為一律失敗;「備份檔格式外之 `data` 不修」(2026-10-17)改為寫入前 reject.
+  - 選項之型別錯誤: `WServOrm` 之 `logDetail`、`funLog` 由建構時拋錯改為取預設,`opt.debug` 可得提示;例外為 `getDb.recover` 之 `fdModels`(寫入目標)與 `bRela`(是否建表,見次項),給了而無效者 reject.
+  - 關閉: `closeAll` 逐一嘗試全部;`WServOrm` 建構中途失敗時於背景關閉先前已建立者,所拋之錯誤與時機不變(R-CLOSE-01).
+
+- 2026-12-25 前項之續(晚於 1.1.94;版本與 `script.txt` 未動): 逐條之 Before、Now、What to do 見 README〈Breaking changes〉同一節.
+  - 還原中途失敗一律列出失敗之表與已寫入之表: `insert`、`createStorage` 之 reject 與同步拋錯由原樣轉出改為包成 Error,原錯誤在 `cause`,讀 `err.code` 者改讀 `err.cause.code`(R-DB-01 規則 3).
+  - `genTestData` 之 funTest 模式: `save` 之 reject、同步拋錯與判讀其回傳而拋錯者,由原樣轉出改為列出失敗之表之 Error,原錯誤在 `cause`(R-ORM-RESULT-01 規則 3).
+  - `mix` 某步驟整批失敗而立即 reject 者,訊息併入先前步驟之逐筆失敗;ORM 函數同步拋錯或回傳不是 Promise 者同為該步驟之整批失敗(原為 `failed to process input`)(R-PERITEM-01 規則 3).
+  - `getDb.recover` 之 `opt` 給了而不是一般物件者,於讀檔與寫入之前 reject;其他進入點之 `opt` 不是一般物件者(類別實例、繼承之選項)視為未給(R-DB-01 規則 3).`opt.bRela` 給了而不是布林者同樣 reject(原當成 `false` 而不建表即寫入).實例之 `recover` 之 `needCreateStorage` 不是布林、`genModels` 不是函數者同理(原當成 `false`、未給).
+  - 工具路徑之原錯誤沒有訊息者,改取其 `original`、`parent` 之訊息或代碼(原只列型別),讀不到內容者略過;取得之文字再遮罩一次後才截短,其為 JSON 之物件或陣列者逐值遮罩(R-DIAG-01).
+  - 讀取 `opt.onTrace` 即拋錯者視同仍給(R-HOOK-01 規則 2);ORM 回傳無法序列化者於工具路徑之訊息以固定字樣代替(R-ORM-RESULT-01 規則 3).
+  - 帳本之站點改以「檔名＋函數名」書寫,不寫行號.
+
 ## 其他已知限制
 
 - insert(含 mix 之 add 與 recover)為主鍵已存在即略過之冪等新增,回傳之 id 含被略過者.
 - mix 非交易: 逐筆失敗或後段步驟整批失敗而 reject 時,前段步驟已寫入.
-- 訊息會回顯呼叫端提供之 woName 與 mode(如 `can not find table[x] in ORM`、`invalid mode: x`),前端須以文字呈現.
+- procOrm 之訊息不回顯呼叫端提供之 woName、mode、主鍵與資料值(2026-12-24 so1533 起;原回顯前三者),只含位置與固定文字;工具路徑(recover、genTestData)之 Error 含表名與 ORM 回傳原文(憑證已遮罩),為伺服器端使用.
 - 回報之 id 為本套件依輸入(含補值與 R-ID-02 之轉型)所得之預測,非後端之寫入結果(規格 T2 之回傳不含主鍵);後端比對規則較寬者(w-orm-mdb 之 Jet 不分大小寫、忽略尾端空白),insert 略過或 save 命中之對象可能與回報不同.
 - 本套件以 id 為主鍵: getWoItems 只傳 url、db、cl,無從指定 `opt.pk`;主鍵欄非 id 之後端(w-orm-postgresql 預設 time)之回報 id 不具主鍵意義.
 - schema 須與後端一致: lmdb、lowdb、level、mongodb 之資料表 id 須為字串型 pk 或不標型別;標為整數型或非 pk 者本套件不補值、不轉型,由後端自行產生主鍵,回報與實際不同.整數主鍵欄(reladb、mdb)須於 schema 標型別,否則數字會被轉為字串.
@@ -80,4 +94,4 @@
 
 ## 〔delAll 使用須知(使用者裁示)〕
 
-- 使用者 2026-10-17:delAll 須審慎使用、非必要不用;`procOrm`/`mapOrm` 之 delAll 相關 JSDoc 須載明:不給條件(未給、`undefined`、`{}`)即刪除全部;傳非條件物件會 reject(R-INPUT-01);各 ORM 之白名單外運算子會 reject(系列白名單,主控 dspec `w-orm系列條件語法支援盤點.md`〈一之三〉).狀態: 已套(2026-10-19,第 33 項批 3): `src/WServOrm.mjs` 類別 JSDoc 之「條件(find)」與「delAll(破壞性操作…)」兩段(`:24`、`:25`),及 README「Conditions (find) and delAll」節;規則見 R-WL-01 規則 5.經資料通道(w-serv-webdata)呼叫之 delAll 與此一致,不另加通道專屬限制.盤點指令: Grep `src/WServOrm.mjs`、`README.md` 搜 `delAll\(破壞性|審慎使用`.
+- 使用者 2026-10-17:delAll 須審慎使用、非必要不用;`procOrm`/`mapOrm` 之 delAll 相關 JSDoc 須載明:不給條件(未給、`undefined`、`{}`)即刪除全部;傳非條件物件會 reject(R-INPUT-01);各 ORM 之白名單外運算子會 reject(系列白名單,主控 dspec `w-orm系列條件語法支援盤點.md`〈一之三〉).狀態: 已套(2026-10-19,第 33 項批 3): `src/WServOrm.mjs` 類別 JSDoc 之「條件(find)」與「delAll(破壞性操作…)」兩段,及 README「Conditions (find) and delAll」節;規則見 R-WL-01 規則 5.經資料通道(w-serv-webdata)呼叫之 delAll 與此一致,不另加通道專屬限制.盤點指令: Grep `src/WServOrm.mjs`、`README.md` 搜 `delAll\(破壞性|審慎使用`.

@@ -9,7 +9,7 @@ import { BASELINE_VERSION, BASELINE_REJECT, cyrb53, checkContract, digestRow, bu
 //規格: 多人同時編輯之寫入契約 §5、§6(列摘要h1、基準、比對); 規則帳本 R-BASELINE-01
 //每條正規化與排序規則至少一正一反; 同構(Node與無Node全域之vm)與零import之靜態檢查置於末尾
 //
-//規格句對照(spec = C:\opensrcOper\dspec\多人同時編輯之寫入契約.md):
+//規格句對照(spec = 主控dspec〈多人同時編輯之寫入契約〉):
 //  D01 §5「取 contract.fields, 依宣告之序」  D02 §5「orderKey 不在其內」、§3 serverOnly「不入基準」  D03 §5「undefined/null/'' → 同一空值」
 //  D04 §5「Date → ISO 字串」  D05 §5「BigInt → 十進位字串」「數字與字串不互轉」  D06 §5「物件鍵遞迴排序,陣列保序」  D07 §5「不用 localeCompare」(鍵序同理)
 //  D08 §5「其餘非 JSON 值拋錯,不靜默略過」  D10 §5 巢狀值(規格未定, 見規則帳本 R-BASELINE-01 規則3「依原則自行決定」)  D13/D14 §5「'h1:' + 16 進位」、「版本:同版凍結」

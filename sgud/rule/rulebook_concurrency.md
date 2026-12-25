@@ -3,7 +3,7 @@
 本檔為 `rulebook.md` 之分檔,記 2026-10-22 第 110 項(run01)新增之規則。上位規格: 主控 dspec `多人同時編輯之寫入契約.md`(以下「規格」,版本 1/`h1`);上位原則: 主控 `sgud/proc/process_principle.md` 第 10 條;方案與三審採納表: 主控任務 `20261022221854` 之 `方案v2.md`(歸檔後在主控 `dhist/`)。規格第 15 節對本套件之要求: 純函數子模組(零 import)、`withTabLocks`、`guardWrite`、只改不增、刪除回報未命中;**不提供雜湊快取與 `getTabHash`**。
 
 共通說明:
-- 本批規則之行號不寫死(`src/getMapOrm.mjs` 近期頻繁位移),一律依各規則之盤點指令重取.
+- 站點以「檔名＋函數名」書寫,不寫行號;全集以各規則之盤點指令重取.
 - 使用端(w-web-perm、w-web-sso、w-web-api、w-web-task)以 `w-serv-orm/src/baseline.mjs` 深層匯入純函數,並呼叫 `WServOrm(...)` 回傳物件之 `withTabLocks`、`guardWrite`、`procOrm(..., opt)`;各使用端之盤點表與契約記入其自身帳本(規格 §9).
 - 測試: `test/unit-baseline.test.mjs`(純函數)、`test/unit-guard.test.mjs`(替身記憶體 ORM `test/tools/memOrm.mjs`: 鎖、guardWrite、opt)、`test/api-guard.test.mjs`(真 w-orm-lowdb).單檔指令: `npx mocha --no-parallel test/<檔名> --timeout 180000`.
 - 第 110 項之續(2026-10-23 run02,w-web-sso T2①): R-KEEPUSER-01(procOrm 之 `opt.keepUserId`),測試 `test/unit-keepuser.test.mjs`(記憶體 ORM)、`test/api-keepuser.test.mjs`(真 lowdb).
@@ -65,32 +65,36 @@
 
 ## R-LOCK-01 每實例共用表鎖 withTabLocks
 
-- 狀態: 已套(2026-10-22 run01,未發布).
-- 單一擁有者: `src/WServOrm.mjs` 之 `getTabsLock`(輸入檢查與排序)與 `WServOrm()` 內之 `kmx`、`withTabLocks`.
+- 狀態: 已套(2026-10-22 run01;規則 5 為 2026-12-24 so1533 新增,晚於 1.1.94).
+- 單一擁有者: `src/WServOrm.mjs` 之 `getTabsLock`(輸入檢查與排序)、`mkErrLockWait`(逾時之錯誤)與 `WServOrm()` 內之 `kmx`、`withTabLocks`.
 - 規則:
   1. 每個 `WServOrm(...)` 實例一個 `pmKeyMutex`,每表一鍵(鍵即表名);兩實例互不阻擋(R-INST-01).
   2. `tableNames` 須為本實例 `woItems` 之自有表名之非空陣列,否則 reject Error(拼錯之表名會鎖到無人使用之鍵而靜默失去互斥);去重;依表名 UTF-16 碼元序取鎖,由外而內巢狀取齊後執行 `fn()`,回傳其結果;`fn` reject 或拋錯原樣轉出,鎖皆釋放.多表呼叫之取鎖順序固定,故交錯之多表呼叫不死結.
-  3. **不可重入**: `fn` 內對同表再取鎖(`withTabLocks` 或 `guardWrite`)排隊等自己,永不返回;**巢狀取不同表亦可死結**(每次呼叫內雖依碼元序取鎖,跨層次序不受控: 一呼叫先持 b 再等 a、另一呼叫先持 a 再等 b 即互等,外審 sol#7 以記憶體 barrier 重現).故須一次宣告全部要用之表,不得於 `fn` 內再取其他表之鎖;若必須巢狀,所有呼叫路徑須依同一全域遞增次序.不偵測(偵測需 AsyncLocalStorage,會誤判 `fn` 內不等待之背景工作——fire-and-forget 之稽核寫入),只寫入 JSDoc 與 README,並以 L07、L08 測試釘住.逐列實體之業務鎖與表鎖並用時先表鎖、後實體鎖(規格 §7).
+  3. **不可重入**: `fn` 內對同表再取鎖(`withTabLocks` 或 `guardWrite`)排隊等自己,至等候上限(規則 5)到時才失敗;**巢狀取不同表亦可死結**(每次呼叫內雖依碼元序取鎖,跨層次序不受控: 一呼叫先持 b 再等 a、另一呼叫先持 a 再等 b 即互等,至其中一方之上限到時才失敗而其外層已寫入者不回復,外審 sol#7 以記憶體 barrier 重現);等候上限只使呼叫得以結束,不是支援巢狀.故須一次宣告全部要用之表,不得於 `fn` 內再取其他表之鎖;若必須巢狀,所有呼叫路徑須依同一全域遞增次序.不偵測(偵測需 AsyncLocalStorage,會誤判 `fn` 內不等待之背景工作——fire-and-forget 之稽核寫入),只寫入 JSDoc 與 README,並以 L07、L08 測試釘住.逐列實體之業務鎖與表鎖並用時先表鎖、後實體鎖(規格 §7).
   4. 鎖只在同一行程之同一實例內有效;同表只由同一實例寫入(規格 §12).
-- 依據: 規格 §7、§12、V14;方案 v2 採納表 17、20.
+  5. **等候上限** `opt.lockWaitMs`(建構時給,1 至 2147483647 之整數,預設 600000,無效者取預設): 自呼叫起算,多表共用同一上限(每取一鍵以單調時鐘計算剩餘,交 `pmKeyMutex` 之 `waitMs`).逾時者 reject 一個 Error,`message` 與 `key` 皆為 `lockWaitTimeout`、`code` 為 `TIMEOUT`;其 `fn` 永不執行(沒有任何寫入,可重試),已取得之其他表鎖隨之釋放;診斷一則 `lock wait timeout`,摘要 `{ tables }`.是否為本套件之等候逾時以「`fn` 尚未開始」分辨,`fn` 自身 reject 同名字串者原樣轉出.**不釋放持有者之鎖**: 逾時不表示持有者已停止,釋放會使兩者同時寫入;故持有者不落定期間,同表之後到者皆得到此錯誤.`fn`、`read`、`write` 之執行不設時限.
+- 依據: 規格 §7、§12、V14;方案 v2 採納表 17、20;規則 5 為主控排程第 1533 項(等不到表鎖者須得到固定錯誤).
 - 盤點指令: Grep `withTabLocks|pmKeyMutex` 於 `src/`: 命中應只有 `src/WServOrm.mjs`(`kmx`、`withTabLocks`、`guardWrite` 之呼叫與 JSDoc).
-- 測試: `test/unit-guard.test.mjs` L01(同表循序、不同表並行)、L02(回傳值與失敗後釋放,含同步拋錯)、L03(多表不死結與互斥,含隨機 100 組)、L03b(碼元遞增取鎖次序之可觀察斷言,大寫在小寫前)、L04(去重)、L05(輸入檢查)、L06(每實例各一)、L07(不可重入)、L08(跨層巢狀取不同表之死結與「一次宣告全部表」之正解);`test/api-guard.test.mjs` R13(真 ORM 多表).
-- 已知限制: 不可重入不被偵測;`fn` 內若 await 外部永不返回之事,鎖不釋放(無逾時).
+- 測試: `test/unit-guard.test.mjs` L01(同表循序、不同表並行)、L02(回傳值與失敗後釋放,含同步拋錯)、L03(多表不死結與互斥,含隨機 100 組)、L03b(碼元遞增取鎖次序之可觀察斷言,大寫在小寫前)、L04(去重)、L05(輸入檢查)、L06(每實例各一)、L07(不可重入: 至上限到時得 `lockWaitTimeout`)、L08(跨層巢狀取不同表之互等與「一次宣告全部表」之正解);`test/unit-lockwait.test.mjs` LW01-LW11(等候上限: 錯誤形狀、已取得之鎖釋放、總期限、採用值、`fn` 自身之錯誤與執行時間不受影響);`test/api-guard.test.mjs` R13(真 ORM 多表).
+- 已知限制: 不可重入不被偵測(至上限到時才失敗);`fn` 內若 await 外部永不返回之事,該表之鎖不釋放,後到者各於其上限到時得 `lockWaitTimeout`,須重啟行程才恢復(使用端須於其外部呼叫自帶時限).等候中之計時器會使行程存活至上限到時.
 
 ## R-GUARD-01 guardWrite 原子防護
 
-- 狀態: 已套(2026-10-22 run01,未發布).
-- 單一擁有者: `src/WServOrm.mjs` 之 `guardWrite`、`mkErrBaseline`.
+- 狀態: 已套(2026-10-22 run01;規則 6-8 為 2026-12-24 so1533 新增,晚於 1.1.94).
+- 單一擁有者: `src/WServOrm.mjs` 之 `KEYS_GUARD`、`getInputGuard`(輸入檢查)、`guardWrite`、`mkErrBaseline`.
 - 規則:
   1. `guardWrite({ tables, read, baseline, contract, write })`: 於 `withTabLocks(tables)` 內依序 `read()`(須 resolve 陣列,呼叫端之新鮮讀取,不得經 ORM 快取)、`compareBaseline`、`write(rows)`,回傳 `write` 之結果;比對與寫入在同一把表鎖內,其間插不進任何同表寫入者(規格 V14).
   2. `baseline` 為 `undefined`(不帶基準之寫入)才跳過比對,但仍取鎖、仍呼叫 `read`;`null` 與其他任何非 `undefined` 之值皆比對,格式不合即 `baselineFormat`,**不降級為不帶基準**(規格 §5、V13).
   3. 不符時 reject 一個 Error: `message` 與 `key` 皆為固定英文拒收鍵(`baselineMismatch`、`rowNotFound`、`baselineFormat`),另附 `added`、`removed`、`changed`、`reordered`;`write` 不被呼叫.`write` 自身之 reject(如 procOrm 之字串)與 `read` 之例外原樣轉出,鎖皆釋放.使用端取拒收鍵: `getRejectKey(err)`(procOrm 之 `'rowNotFound'` 為字串,依 R-ERR-01 procOrm 回字串; guardWrite 為工具函數故 reject Error).
   4. 帶基準時 `contract` 必填且驗證;未帶基準而給了 `contract` 者亦驗證;`contract.table` 若有須在 `tables` 內(基準與鎖指向不同表即使用端之錯).
   5. `read` 一律必填且恆呼叫(含不帶基準時),使 `write(rows)` 恆收到鎖內新鮮列;逐列存檔之 `read` 只讀該列(基準只含該列).
-- 依據: 規格 §6、V1、V4、V5、V12、V13、V14;方案 v2 採納表 22、23.
+  6. **未知鍵**: 輸入須為純物件且只收 `tables`、`read`、`baseline`、`contract`、`write` 五鍵,以 `Reflect.ownKeys` 檢查(含 Symbol 鍵與不可列舉之鍵);其他鍵 reject `invalid input of guardWrite, unsupported key`,不回顯鍵名.原忽略未知鍵: `baseline` 拼錯者得 `undefined` 而不比對,覆蓋他人之修改.
+  7. **存取器**: 任一鍵為 getter 或 setter 者 reject `invalid input of guardWrite, accessor property is not supported`,不執行之(檢查之值須即為使用之值).
+  8. **`baseline` 鍵必寫**: 給了 `contract` 者須有自有之 `baseline` 鍵,否則 reject `invalid input of guardWrite, contract needs baseline (undefined to skip the comparison)`;有意不比對者寫明 `baseline: undefined`.無法分辨「有意不帶」與「值算成 `undefined`」,後者由使用端於呼叫前確認.三條皆於取鎖與 `read` 之前檢查.
+- 依據: 規格 §6、V1、V4、V5、V12、V13、V14;方案 v2 採納表 22、23;規則 6-8 為主控排程第 1533 項.
 - 規格未定而由本輪依原則決定者: `read` 恆必填(統一契約,不讓 `write` 收到可能為 undefined 之 rows);Error 形狀(message 與 key 同為拒收鍵);`contract.table` 須在 `tables` 內.
 - 盤點指令: Grep `guardWrite|compareBaseline` 於 `src/`: 命中應只有 `src/WServOrm.mjs`、`src/baseline.mjs`.
-- 測試: `test/unit-guard.test.mjs` W01-W12;`test/api-guard.test.mjs` R07-R12、R09b(V5 整列舊值回寫之對照)、R15(V8 整表存檔之刪除集合參考流程)(真 lowdb: V2、V3、V4、V5、V6、V7、V8、V9、V14).
+- 測試: `test/unit-guard.test.mjs` W01-W12;`test/unit-lockwait.test.mjs` GI01-GI07(規則 6-8);`test/api-guard.test.mjs` R07-R12、R09b(V5 整列舊值回寫之對照)、R15(V8 整表存檔之刪除集合參考流程)(真 lowdb: V2、V3、V4、V5、V6、V7、V8、V9、V14).
 - 已知限制: 原子性只在同一行程、同一實例、同表之所有寫入者皆取同一表鎖時成立(規格 §12);`read` 是否新鮮由呼叫端負責.
 
 ## R-ONLYMOD-01 procOrm 第 5 參數 opt.mustExist: 只改不增與刪除回報未命中

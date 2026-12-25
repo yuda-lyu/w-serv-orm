@@ -13,7 +13,7 @@ let EXPECT = {
     'getDb.mjs': { backup: 1, recover: 1 },
     'getDbBackupAndRecover.mjs': { select: 1, createStorage: 1, insert: 1 },
     'getMapOrm.mjs': { select: 2, insert: 2, save: 3, del: 2, delAll: 1 },
-    'WServOrm.mjs': { close: 1 },
+    'getWoItems.mjs': { close: 1 },
 }
 
 function stripComment(line) {
