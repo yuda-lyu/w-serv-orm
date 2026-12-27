@@ -907,8 +907,10 @@ describe('工具函數失敗訊息之遮罩次序(逐值遮罩後才序列化)',
             assert.equal(get1(c), c)
         }
         for (let [c, exp] of [
-            ['{"secretAccessKey": "s3cr9t-77", "a":  1}', '{"secretAccessKey":"***","a":1}'],
-            ['[ {"secretKey": "s3cr9t-77"},  1 ]', '[{"secretKey":"***"},1]'],
+            ['{"cookieCount": "s3cr9t-77", "a":  1}', '{"cookieCount":"***","a":1}'], //物件之鍵含cookie即遮, 文字則須以cookie結尾: 由逐值遮罩遮去
+            ['[ {"cookieCount": "s3cr9t-77"},  1 ]', '[{"cookieCount":"***"},1]'],
+            ['{"secretAccessKey": "s3cr9t-77", "a":  1}', '{"secretAccessKey": "***", "a":  1}'], //遮罩錯誤物件時(以文字)已遮者, 維持原文字之空白
+            ['[ {"secretKey": "s3cr9t-77"},  1 ]', '[ {"secretKey": "***"},  1 ]'],
             ['{ "a": "auth zz9TokQ8" }', '{ "a": "auth ***" }'], //遮罩錯誤物件時已遮者, 逐值遮罩不再改變
         ]) {
             assert.equal(get1(c), exp)
