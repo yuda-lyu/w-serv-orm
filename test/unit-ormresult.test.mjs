@@ -850,22 +850,25 @@ describe('工具函數失敗訊息之遮罩次序(逐值遮罩後才序列化)',
         original: (v) => Object.assign(new Error(''), { original: v }),
         parent: (v) => Object.assign(new Error(''), { parent: v }),
     }
+    //NONE, 遮罩後沒有內容者(空物件)之文字: 於錯誤本身與cause由getErrorMessage()序列化, 於original、parent則同沒有訊息
+    let NONE = { self: '{}', cause: '{}', original: '<no message: object>', parent: '<no message: object>' }
 
-    it('OR74 getShowErr: 訊息由原型之存取器、toJSON或toString提供, 或代碼由原型之存取器提供者, 不論為錯誤本身或在cause、original、parent, 憑證皆遮罩; 已遮罩之文字不因再遮而改變', function() {
+    it('OR74 getShowErr: 訊息由原型之存取器、toJSON或toString提供, 或代碼由原型之存取器提供者, 不論為錯誤本身或在cause、original、parent, 憑證皆遮罩(由toJSON、toString提供而含憑證者, wsemi之diag.err回傳不含該兩函數之一般副本, 故只剩空物件之文字或只含型別之固定字樣); 已遮罩之文字不因再遮而改變', function() {
         let { getShowErr } = mDiagBrief
         let diag = genDiag(undefined, ['zz9TokQ8']) //zz9TokQ8只能由秘密清單認出
         let c = 'auth zz9TokQ8 of postgres://amy:s3cr9t-77@h1:5432/db failed'
         let m = 'auth *** of postgres://***@h1:5432/db failed'
         for (let [place, put] of Object.entries(PLACES)) {
-            for (let [C, exp] of [[ByMessage, m], [ByToJSON, `{"reason":"${m}"}`], [ByToString, m]]) {
+            let none = NONE[place]
+            for (let [C, exp] of [[ByMessage, m], [ByToJSON, none], [ByToString, none]]) {
                 assert.equal(getShowErr(diag.err(put(new C(c))), diag), exp, `${place} ${C.name}`)
             }
             if (place !== 'cause') { //cause之代碼不取
                 assert.equal(getShowErr(diag.err(put(new ByCode(c))), diag), `<no message: object, code: ${m}>`, place)
             }
-            //憑證字不在鍵名結尾者: 值本身沒有可辨識之形式, 只能由鍵名認出, 結果同內容相同之一般物件
+            //憑證字不在鍵名結尾者: 值本身沒有可辨識之形式, 只能由鍵名認出; 一般物件逐值遮罩, 由toJSON提供者同上
             for (let key of ['secretAccessKey', 'secretKey', 'tokenValue', 'passwordHash']) {
-                assert.equal(getShowErr(diag.err(put(new ByToJSON('s3cr9t-77', key))), diag), `{"${key}":"***"}`, `${place} ${key}`)
+                assert.equal(getShowErr(diag.err(put(new ByToJSON('s3cr9t-77', key))), diag), NONE[place], `${place} ${key}`)
                 assert.equal(getShowErr(diag.err(put({ [key]: 's3cr9t-77' })), diag), `{"${key}":"***"}`, `${place} ${key}`)
             }
         }
@@ -887,7 +890,7 @@ describe('工具函數失敗訊息之遮罩次序(逐值遮罩後才序列化)',
         let exp = `${`${head}postgres://***@h1:5432/db${' tail'.repeat(10)}`.slice(0, 1000)}...`
         for (let [place, put] of Object.entries(PLACES)) {
             assert.equal(getShowErr(diag.err(put(new ByMessage(c))), diag), exp, place)
-            assert.equal(getShowErr(diag.err(put(new ByToString(c))), diag), exp, place)
+            assert.equal(getShowErr(diag.err(put(new ByToString(c))), diag), NONE[place], place)
             assert.ok(!getShowErr(diag.err(put(new ByToJSON(c))), diag).includes('s3c'), place)
             if (place !== 'cause') {
                 assert.equal(getShowErr(diag.err(put(new ByCode(c))), diag), `<no message: object, code: ${exp}>`, place)
