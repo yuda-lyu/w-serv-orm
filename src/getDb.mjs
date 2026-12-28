@@ -42,8 +42,8 @@ async function genModels(ds, genModelsByTabs, fdModels, bLog, diag) {
             return true //跳出換下一個
         }
 
-        //save
-        tabs[name] = ds[name].settings
+        //save, 以defineProperty寫入: 表名為__proto__時賦值會改設原型而遺漏該表(同getWoItems)
+        Object.defineProperty(tabs, name, { value: ds[name].settings, writable: true, enumerable: true, configurable: true })
 
     })
     if (bLog) {
@@ -137,7 +137,7 @@ async function backup(woItems, opt = {}) {
  * @param {Boolean} [opt.bRela=false] 輸入是否為關聯資料庫，給了而不是布林者reject，預設false
  * @param {Object} [opt.ds] 輸入資料表設定物件，bRela為true時必給
  * @param {Function} [opt.genModelsByTabs] 輸入依資料表設定產生model之函數(fd, tabs)，可回傳Promise，bRela為true時必給
- * @param {String} [opt.fdModels='./models'] 輸入model輸出資料夾，非空字串，給了而無效者reject，bRela為true時才讀取，預設'./models'
+ * @param {String} [opt.fdModels='./models'] 輸入model輸出資料夾，有內容之字串，給了而無效(含空字串與純空白)者reject，bRela為true時才讀取，預設'./models'
  * @param {Boolean} [opt.bLog=true] 輸入是否輸出資料表名單(bRela為true時)與完成訊息，逐表之進度不受此選項控制，預設true
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時是否輸出含細節(連線憑證已遮罩)之診斷，預設false
  * @param {Function} [opt.funLog] 輸入使用端提供之紀錄函式(label, safe, detail)，給予時診斷輸出只交給它
@@ -183,7 +183,7 @@ async function recover(woItems, fp, opt = {}) {
             if (ds === null || genModelsByTabs === null) {
                 throw new Error('bRela needs opt.ds and opt.genModelsByTabs')
             }
-            let fdModels = rd.strictPath('fdModels', './models') //寫入目標, 給了而無效即拒, 不改寫到預設資料夾
+            let fdModels = rd.strictPath('fdModels', './models', { nonBlank: true }) //寫入目標, 給了而無效(含純空白)即拒, 不改寫到預設資料夾
             funGenModels = () => genModels(ds, genModelsByTabs, fdModels, bLog, diag)
             bNeedCreateStorage = true
         }

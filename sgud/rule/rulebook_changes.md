@@ -82,6 +82,14 @@
   - 讀取 `opt.onTrace` 即拋錯者視同仍給(R-HOOK-01 規則 2);ORM 回傳無法序列化者於工具路徑之訊息以固定字樣代替(R-ORM-RESULT-01 規則 3).
   - 帳本之站點改以「檔名＋函數名」書寫,不寫行號.
 
+- 2026-12-28 so1727(晚於 1.1.97;版本與 `script.txt` 未動): **檢查過之輸入即執行所用之輸入**.逐條之 Before、Now、What to do 見 README〈Breaking changes〉最前一節.
+  - 呼叫端於等候期間改動所傳物件者不再影響該次呼叫: procOrm 之 `opt`、mix 之 `del` 與 `diff`、帶 `mustExist` 之 `del`、withTabLocks 與 guardWrite 之輸入(R-SNAP-01、R-LOCK-01 規則 2、R-GUARD-01 規則 9、R-MIX-01 規則 7).
+  - 放寬: `checkOptRemoved`(及 WServOrm、getProc)只看一般物件之自有屬性,類別實例、函數、陣列與繼承而來之已移除設定不再拋錯(R-AUTH-01 規則 2).
+  - 收嚴: `getDb.recover` 之 `opt.fdModels` 為純空白者 reject(R-DB-01 規則 3);`mustExist` 之存在檢查只認有效主鍵(R-ONLYMOD-01 規則 3).
+  - 訊息: 逾字元預算或無 `structuredClone` 時,條件內函數值與 Symbol 值由本層之固定字串拒收(原為後端拒絕之 `failed to select data`)(R-OBJ-01 規則 6 ⑥).
+  - 前處理回傳之 `input` 只讀一次,讀取拋錯經 `diag.err`(R-HOOK-01 規則 3);模型產生器所收之 `tabs` 不再遺漏名為 `__proto__` 之表(R-DB-01 規則 3).
+  - 判定不改程式者: `buildBaseline` 之 `order` 為 `'0x10'` 等字樣(規格字面且 h1 凍結,R-BASELINE-01 規則 5);`digestRow` 收類別實例(同上,只改 README 與 JSDoc 之敘述).
+
 ## 其他已知限制
 
 - insert(含 mix 之 add 與 recover)為主鍵已存在即略過之冪等新增,回傳之 id 含被略過者.

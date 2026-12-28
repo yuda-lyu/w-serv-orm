@@ -1166,6 +1166,48 @@ describe('R-OBJ-01 規則6 find之複本須與原物件等價', function() {
         assert.strictEqual(done, 72 + 64, '完成數')
     })
 
+    it('D08b 函數值與Symbol值之拒收不因字串碼元總長或有無structuredClone而異: 任何位置皆於本層以irregular reject, ORM不被呼叫', async function() {
+        //R-OBJ-01 規則6 ⑥、README〈Find conditions〉「函數值、Symbol 值…整批 reject, 不查詢亦不刪除」
+        let orig = globalThis.structuredClone
+        let big = Array(70).fill('x'.repeat(65536)) //4.6M碼元, 逾預算
+        let bads = [['函數', () => () => {}], ['async函數', () => async () => {}], ['類別', () => class {}], ['Symbol', () => Symbol('s')]]
+        let places = [
+            ['欄位等值', (n) => ({ name: n })],
+            ['$in元素', (n) => ({ id: { $in: ['a1', n] } })],
+            ['$and元素內', (n) => ({ $and: [{ id: 'a1' }, { name: { $eq: n } }] })],
+        ]
+        let done = 0
+        try {
+            for (let [budget, extra] of [['預算內', {}], ['逾預算', { length: { $in: big } }]]) {
+                for (let sc of [orig, undefined]) {
+                    globalThis.structuredClone = sc
+                    for (let { kind, proc } of getKinds()) {
+                        for (let mode of ['select', 'delAll']) {
+                            for (let [bl, mk] of bads) {
+                                for (let [pl, build] of places) {
+                                    let tag = `${budget} ${sc === undefined ? '無' : '有'}structuredClone ${kind} ${mode} ${bl} ${pl}`
+                                    stub.reset()
+                                    let e = await quiet(() => getReject(proc('u1', 'tests', mode, { ...extra, ...build(mk()) }))).catch((err) => assert.fail(`${tag} ${err.message}`))
+                                    assert.strictEqual(e, `invalid find of ${mode}, ${msgIrreg}`, tag)
+                                    assert.strictEqual(calls.length, 0, tag)
+                                    done++
+                                }
+                            }
+                            //對照: BigInt與undefined值非本層所拒, 照常交ORM
+                            stub.reset()
+                            await proc('u1', 'tests', mode, { ...extra, name: { $eq: 5n }, x: undefined })
+                            assert.strictEqual(calls.length, 1, `${budget} ${kind} ${mode} 對照`)
+                        }
+                    }
+                }
+            }
+        }
+        finally {
+            globalThis.structuredClone = orig
+        }
+        assert.strictEqual(done, 2 * 2 * 4 * 2 * 4 * 3, '完成數')
+    })
+
     it('D06 規則6不誤擋: null原型、跨realm、JSON與structuredClone產生者、含Date、大陣列與巢狀陣列之條件照常交ORM, 實參與送入者等價', async function() {
         //R-OBJ-01 規則6: 檢查只拒絕複本會洗掉之結構; JSON可表達之資料與合法特殊形狀須照常(含 structuredClone 品牌網不誤擋)
         let nul = (o) => Object.assign(Object.create(null), o)
@@ -1544,7 +1586,7 @@ describe('R-OBJ-01 規則7 寫入列之id只認自有可列舉資料屬性、頂
     //id形態表: w=寫入列(insert、save、mix.add、mix.diff), d=del, md=mix.del 之預期
     //  w: 'keep'=ORM收到之自有id同送入者; 'cast'=字串型/未知型表轉為字串(整數型表原數字); 'gen'=視為未提供(字串型/未知型表補主鍵, 整數型表無自有id); 'rej:<原因>'=整批reject
     //  d: 'ref'=ORM收到之列即送入之同一物件(本層不轉型亦不複製); 'cast'=字串型/未知型表複製並轉為字串, 整數型表同ref; null=不測(Proxy之del列交後端, 屬既有)
-    //  md: 'ok'=通過且本層不轉型(同d之'ref'); 'cast'=通過且字串型/未知型表轉字串(同d之'cast'); 'rej'=整批reject
+    //  md: 'ok'=通過且本層不轉型(交ORM者為內容相同之快照); 'cast'=通過且字串型/未知型表轉字串(同d之'cast'); 'rej'=整批reject
     let forms = () => [
         { k: 'F01', label: '自有可列舉字串id', mk: () => ({ row: { id: 'a1', name: 'x' } }), w: 'keep', d: 'ref', md: 'ok' },
         { k: 'F02', label: '自有可列舉有限數字id', mk: () => ({ row: { id: 123, name: 'x' } }), w: 'cast', d: 'cast', md: 'cast' },
@@ -1689,6 +1731,12 @@ describe('R-OBJ-01 規則7 寫入列之id只認自有可列舉資料屬性、頂
                             assert.ok(got !== row, `${label} 複製`)
                             assert.strictEqual(got.id, '123', `${label} 轉字串`)
                             assert.strictEqual(row.id, 123, `${label} 不改呼叫端物件`)
+                        }
+                        else if (entry === 'mix.del') {
+                            //R-SNAP-01: 刪除於新增之後執行, 故交ORM者為檢查時之快照, 內容(原型與自有屬性描述子)同送入者
+                            assert.ok(got !== row, `${label} 交ORM者為快照`)
+                            assert.strictEqual(Object.getPrototypeOf(got), Object.getPrototypeOf(row), `${label} 快照之原型`)
+                            assert.deepStrictEqual(Object.getOwnPropertyDescriptors(got), Object.getOwnPropertyDescriptors(row), `${label} 快照之自有屬性`)
                         }
                         else {
                             assert.ok(got === row, `${label} 本層不轉型亦不複製(同一參考)`)

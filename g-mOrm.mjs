@@ -43,6 +43,8 @@ console.log(r) //回傳server用orm相關函數
 //     }
 //   },
 //   closeAll: [AsyncFunction: closeAll],
+//   withTabLocks: [AsyncFunction: withTabLocks],
+//   guardWrite: [AsyncFunction: guardWrite],
 //   addFunCheck: [Function: addFunCheck],
 //   addFunPreProcessing: [Function: addFunPreProcessing],
 //   addFunPostProcessing: [Function: addFunPostProcessing],

@@ -125,10 +125,12 @@ async function procOrm(st, userId, woName, mode, input, opt) {
 
     //opt(第5參數: mustExist, R-ONLYMOD-01; keepUserId, R-KEEPUSER-01)先於任何擴充函數驗證: 無效之opt以固定字串拒收, 不得先執行擴充函數(其可能有寫入等副作用, 且check拋錯會遮蔽固定拒收字串);
     //mapOrm內仍會再驗(直接使用getMapOrm者), 結果相同; opt不交給擴充函數(其參數物件形狀維持)
+    //optOrm, 交給mapOrm者為驗得之值所組之新物件: 擴充函數執行期間呼叫端改動opt不影響本次呼叫(R-SNAP-01); 未給者照舊不給
     let optProc = getOptProc(mode, opt)
     if (optProc.err !== null) {
         return Promise.reject(optProc.err)
     }
+    let optOrm = opt === undefined ? undefined : { mustExist: optProc.mustExist, keepUserId: optProc.keepUserId }
 
     //funChecks, 擴充檢查, 提供給各 mOrm[OOO].mjs 檢查; 逐一執行, 任一不通過即停止; 迭代前先取快照, 呼叫進行中註冊者不套用於本次呼叫
     for (let f of [...st.funChecks]) {
@@ -139,22 +141,23 @@ async function procOrm(st, userId, woName, mode, input, opt) {
     //逐一呼叫, 各前處理皆收新建之參數物件, input為前一個回傳之input; 回傳須為含input之物件, 否則reject, 避免input成為undefined而令select回全表
     //迭代前先取快照, 呼叫進行中註冊者不套用於本次呼叫
     for (let f of [...st.funPreProcessing]) {
-        let paramsOut = null
+        let inputOut
         try {
-            paramsOut = await f({ woName, userId, mode, input })
+            let paramsOut = await f({ woName, userId, mode, input })
+            inputOut = iseobj(paramsOut) ? paramsOut.input : undefined //只讀一次(R-SNAP-01), 讀取拋錯同前處理拋錯
         }
         catch (err) {
             throw extErr(st, err)
         }
-        if (!iseobj(paramsOut) || paramsOut.input === undefined) {
+        if (inputOut === undefined) {
             return Promise.reject(`invalid return of pre-processing, need an object with input`)
         }
-        input = paramsOut.input
+        input = inputOut
     }
 
     //output
-    //opt(第5參數, R-ONLYMOD-01、R-KEEPUSER-01)交給mapOrm使用
-    let output = await st.mapOrm(userId, woName, mode, input, opt)
+    //optOrm(第5參數之快照, R-ONLYMOD-01、R-KEEPUSER-01)交給mapOrm使用
+    let output = await st.mapOrm(userId, woName, mode, input, optOrm)
 
     //funPostProcessing, 擴充後處理output, 提供給各 mOrm[OOO].mjs 後處理
     //逐一呼叫, 各後處理皆收新建之參數物件, output為前一個之回傳值, 回傳值成為新output; 迭代前先取快照

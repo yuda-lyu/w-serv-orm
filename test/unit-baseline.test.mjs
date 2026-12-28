@@ -354,6 +354,23 @@ describe('baseline 主鍵與建立基準 buildBaseline(規格 §5)', function() 
         assert.deepStrictEqual(ids(buildBaseline(rows, CO)), ['j', 'h', 'b', 'c', 'a', 'd', 'e', 'f', 'g', 'i'])
     })
 
+    it('P06c 名次為字串而非十進位整數者依Number()轉換(規格 §5「其他經 Number() 得有限數字之字串」): 小數、指數與無正負號之0x、0o、0b照收, 帶正負號之0x等無法轉換而排最後; 列為類別實例者只讀自有屬性(釘住既有行為)', function() {
+        let CO = { pk: 'id', fields: ['n'], orderKey: 'order' }
+        let rows = [{ id: 'a', order: '-0x10' }, { id: 'b', order: '0x10' }, { id: 'c', order: '0b10' }, { id: 'd', order: '0o10' }, { id: 'e', order: '1e1' }, { id: 'f', order: '9.5' }, { id: 'g', order: '12' }]
+        assert.deepStrictEqual(ids(buildBaseline(rows, CO)), ['c', 'd', 'f', 'e', 'g', 'b', 'a'])
+        class Row {
+            constructor() {
+                this.n = 1
+            }
+
+            get id() {
+                return 'x'
+            }
+        }
+        let CN = { pk: 'id', fields: ['n', 'id'] }
+        assert.strict.equal(digestRow(new Row(), CN), digestRow({ n: 1 }, CN))
+    })
+
     it('P06b 名次之排序值為精確比較: 超過2^53之BigInt與整數字串不轉Number, 相鄰值不被視為同值而使重排漏判(反); 與Number混比亦精確', function() {
         let CO = { pk: 'id', fields: ['n'], orderKey: 'order' }
         //BigInt: 9007199254740992n 與 9007199254740993n 轉Number後相同

@@ -268,6 +268,49 @@ describe('公開子模組(R-PUBMOD-01)', function() {
             assert.ok(e2.message.startsWith('opt.getUserById has been removed, '), e2.message)
         })
 
+        it('O5 opt 須為一般物件且只看自有屬性(含不可列舉者與存取器, 各讀一次): 類別實例、陣列、函數、Map 與繼承而來之鍵視為未給, 與 WServOrm 對 opt 之認定相同 (R3)', function() {
+            class Cfg {
+                constructor(k) {
+                    this[k] = true
+                }
+            }
+            let mem = createMemOrm()
+            for (let k of REMOVED_KEYS) {
+                let passes = [Object.create({ [k]: true }), new Cfg(k), Object.assign([], { [k]: true }), Object.assign(() => {}, { [k]: true }), Object.assign(new Map(), { [k]: true })]
+                for (let [i, opt] of passes.entries()) {
+                    assert.strictEqual(checkOptRemoved(opt), undefined, `${k} #${i}`)
+                    assert.strictEqual(typeof WServOrm(DS, mem.WOrmMem, 'stub', 'stub', opt).procOrm, 'function', `${k} #${i}`)
+                }
+                let n = 0
+                let read = () => {
+                    n++
+                    return true
+                }
+                let readBad = () => {
+                    throw new Error('unreadable')
+                }
+                let acc = Object.defineProperty({}, k, { enumerable: true, get: read })
+                let fails = [Object.assign(Object.create(null), { [k]: true }), Object.defineProperty({}, k, { value: true }), acc]
+                for (let [i, opt] of fails.entries()) {
+                    assert.ok(getThrow(() => checkOptRemoved(opt)).message.startsWith(`opt.${k} has been removed, `), `${k} #${i}`)
+                }
+                assert.strictEqual(n, 1, k)
+                //讀取拋錯者無從確認未給, 不得當成未給而放行
+                assert.ok(getThrow(() => checkOptRemoved(Object.defineProperty({}, k, { get: readBad }))) instanceof Error, k)
+                //一般物件自Object.prototype繼承之同名屬性亦非自有, 視為未給; 屬性於同步區段內加上並移除
+                let r = null
+                Object.defineProperty(Object.prototype, k, { value: true, configurable: true }) // eslint-disable-line no-extend-native
+                try {
+                    r = [checkOptRemoved({})]
+                }
+                finally {
+                    delete Object.prototype[k]
+                }
+                assert.deepStrictEqual(r, [undefined], k)
+                assert.strictEqual(k in {}, false, k)
+            }
+        })
+
     })
 
 
@@ -483,6 +526,20 @@ describe('公開子模組(R-PUBMOD-01)', function() {
             assert.deepStrictEqual(parsed.internal.map((v) => v.file).sort(), want.sort())
             for (let r of parsed.internal) {
                 assert.ok(r.reason.length >= 8, `${r.file} 之理由過短: ${r.reason}`)
+            }
+        })
+
+        it('I4 README、WServOrm 之 JSDoc、g-mOrm.mjs 三處範例所列之回傳物件, 成員與次序同實際回傳者 (R3)', function() {
+            let mem = createMemOrm()
+            let so = WServOrm(DS, mem.WOrmMem, 'stub', 'stub', { funLog: () => {} })
+            let want = Object.keys(so).map((k) => [k, k === 'woItems' ? '{' : `[${so[k].constructor.name}: ${k}]`])
+            for (let f of ['./README.md', './src/WServOrm.mjs', './g-mOrm.mjs']) {
+                let txt = fs.readFileSync(path.resolve(f), 'utf8').split(/\r?\n/).map((l) => l.replace(/^ \* /, ''))
+                let i0 = txt.findIndex((l) => l.startsWith('console.log(r) //回傳server用orm相關函數'))
+                let i1 = txt.findIndex((l, i) => i > i0 && l === '// }')
+                assert.ok(i0 >= 0 && i1 > i0, f)
+                let got = txt.slice(i0, i1).map((l) => /^\/\/ {3}(\w+): (.+?),?$/.exec(l)).filter((m) => m !== null).map((m) => [m[1], m[2]])
+                assert.deepStrictEqual(got, want, f)
             }
         })
 

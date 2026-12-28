@@ -481,7 +481,14 @@ async function hasMissingRow(wo, rows) {
     for (let k = 0; k < ids.length; k += EXIST_CHUNK) {
         let part = ids.slice(k, k + EXIST_CHUNK)
         let rs = await wo.select({ id: { $in: part } })
-        let found = new Set(map(isArr(rs) ? rs : [], (r) => String(get(r, 'id'))))
+        let found = new Set()
+        for (let r of (isArr(rs) ? rs : [])) {
+            let id = get(r, 'id')
+            //只認有效主鍵(字串、有限數字、BigInt): 缺id或id為null等之列轉字串為'undefined'、'null', 會使同字樣之主鍵被誤判為存在
+            if (typeof id === 'string' || isIdNumFinite(id) || typeof id === 'bigint') {
+                found.add(String(id))
+            }
+        }
         if (part.some((id) => !found.has(String(id)))) {
             return true
         }
@@ -618,7 +625,7 @@ function getReasonBadKey(v, maxDepth = Infinity, strict = false) {
     //strict(只有find開啟, 規則6): castIdFind、castIdCond以mapOwn(只走自有可列舉字串鍵)與lodash map(只走索引)複製find, 複本會洗掉下列結構,
     //令後端白名單版本會reject之條件變成較寬甚至無條件(delAll刪全表), 故走訪到之每個節點須為複本與原物件等價者, 容器之分類與複製共用getKindFind:
     //  irregular: 有Symbol.toStringTag(原型鏈上任一層之自有屬性, 含內建品牌物件與宣稱標籤者, 以hasOwnProperty判斷而不讀取)、物件節點非純物件(類別實例、偽原型等, 同頂層之isPlainObj)、
-    //    陣列節點有空洞、不可列舉元素或額外屬性(含Symbol鍵), 或結構化複製證明有品牌物件與不可複製者(Proxy、函數值等, 見hasIrregularClone);
+    //    陣列節點有空洞、不可列舉元素或額外屬性(含Symbol鍵)、函數值與Symbol值, 或結構化複製證明有品牌物件與不可複製者(見hasIrregularClone);
     //    字串碼元總長逾MAX_CHARS_CLONE或無structuredClone時不做結構化複製, 改以hasWeakSlot逐一探針WeakRef與FinalizationRegistry(規則6 ⑥)
     //  hidden: 物件節點有Symbol鍵或不可列舉鍵
     //寫入列不開strict: 後端自己亦略過Symbol鍵與不可列舉鍵, 複本不改變其語意
@@ -629,6 +636,7 @@ function getReasonBadKey(v, maxDepth = Infinity, strict = false) {
         let stack = [v, 1] //成對: 節點, 其層數
         let chars = 0 //strict: 走訪到之字串碼元總長(字串值與物件鍵, 含重複出現者), 供品牌網之預算判斷
         let nodes = [] //strict: 走訪到之物件節點(純物件), 供逾預算時逐一探針
+        let hasFunSym = false //strict: 是否走訪到函數值或Symbol值(不可結構化複製), 使其拒收不因預算或有無structuredClone而異
         while (stack.length > 0) {
             let depth = stack.pop()
             let o = stack.pop()
@@ -694,6 +702,9 @@ function getReasonBadKey(v, maxDepth = Infinity, strict = false) {
                     if (typeof d.value === 'string') {
                         chars += d.value.length
                     }
+                    else if (typeof d.value === 'function' || typeof d.value === 'symbol') {
+                        hasFunSym = true
+                    }
                 }
                 if (typeof d.value === 'object' && d.value !== null) {
                     stack.push(d.value, depth + 1)
@@ -710,6 +721,9 @@ function getReasonBadKey(v, maxDepth = Infinity, strict = false) {
             let rm = measureFind(v, maxDepth, MAX_NODES_FIND)
             if (rm !== null) {
                 return rm
+            }
+            if (hasFunSym) {
+                return 'irregular'
             }
             if (chars <= MAX_CHARS_CLONE && typeof structuredClone === 'function') {
                 if (hasIrregularClone(v)) {
@@ -874,6 +888,20 @@ function copyRowWithId(v, id) {
         }
     }
     return r
+}
+
+
+function snapRowsDel(rows) {
+    //刪除之列之快照(R-SNAP-01), 於任何等候之前取得: 其後呼叫端改動陣列或列之主鍵, 刪除者仍恰為已檢查之列(寫入之列由adjustData深複製, 不經此)
+    //一般物件之列為新物件: 沿用原型, 自有屬性(含Symbol鍵與不可列舉者)以描述子複製而不執行存取器; 其餘(陣列、函數、原始值等)原樣交後端逐筆處置
+    let one = !isArr(rows)
+    let rs = map(one ? [rows] : rows, (v) => {
+        if (typeof v !== 'object' || !isobj(v)) {
+            return v
+        }
+        return Object.create(Object.getPrototypeOf(v), Object.getOwnPropertyDescriptors(v))
+    })
+    return one ? rs[0] : rs
 }
 
 
@@ -1393,6 +1421,9 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
         //檢查與刪除非原子, 呼叫端須已持有該表之表鎖(withTabLocks、guardWrite)
         if (optProc.mustExist) {
 
+            //snapRowsDel, 存在檢查須等候, 檢查者與刪除者用同一份
+            input = snapRowsDel(input)
+
             //check, 同批重複主鍵整批拒絕, 訊息列其位置而不回顯主鍵(同R-MIX-01)
             let failsDup = getItemsDupId(input)
             if (size(failsDup) > 0) {
@@ -1535,6 +1566,11 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
         if (size(failsIrregularId) > 0) {
             diag(`${woName}.mix del id is not an own data property`, getBriefFails(failsIrregularId), () => failsIrregularId)
             return Promise.reject(getMsgFail(`failed to delete data, ${MSGS_BAD_KEY.irregular}`, failsIrregularId))
+        }
+
+        //snapRowsDel, 刪除於新增之後執行, 其後之同鍵檢查與刪除用同一份(add、diff由adjustData深複製); input為上方之快照物件, 改之不影響呼叫端
+        if (input.del !== undefined) {
+            input.del = snapRowsDel(input.del)
         }
 
         if (idCast) {
@@ -1686,11 +1722,10 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
             r = [...r, ...rt]
         }
 
-        let diff = get(input, 'diff', [])
-        if (size(diff) > 0) {
+        if (diffAdj !== null) {
 
-            //adjustData已於上方提前完成
-            diff = diffAdj
+            //diff, adjustData已於上方提前完成; 是否執行本步驟亦以該複本為準, 不再讀呼叫端之陣列(其於前面步驟之等候期間可能已改動, R-SNAP-01)
+            let diff = diffAdj
 
             //rows, 同上
             let rows = getRowsExpect(diff)

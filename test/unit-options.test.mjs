@@ -251,4 +251,24 @@ describe('選項之讀法: 無效取預設, opt.debug為true時提示', function
         assert.deepEqual([r1, r2, r3].map((v) => v.logs.map((a) => a[0])), [['t.funTestAndSave'], ['t.funTest and save'], []])
     })
 
+    it('OP19 讀取拋錯之選項取預設並於opt.debug為true時各提示一次, 建構成功(子行程: 提示以整個行程去重)', function() {
+        //R-SNAP-01 規則3: WServOrm交getProc者為快照組成之新物件, 讀取拋錯之鍵仍須由getProc提示
+        let url = pathToFileURL(path.resolve('./src/WServOrm.mjs')).href
+        let code = `
+            import WServOrm from '${url}'
+            let got = []
+            let bad = { enumerable: true, get: () => { throw new Error('MARK') } }
+            let opt = Object.defineProperties({ debug: true, funLog: (msg) => got.push(msg) }, { checkTimeoutMs: bad, lockWaitMs: bad })
+            let r = WServOrm({ t: { keys: ['id'] } }, function() {}, 'u', 'd', opt)
+            WServOrm({ t: { keys: ['id'] } }, function() {}, 'u', 'd', Object.defineProperties({}, { funLog: bad, debug: bad }))
+            process.stdout.write(JSON.stringify([typeof r.procOrm, got.sort()]))
+        `
+        let r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', windowsHide: true, timeout: 30000 })
+        assert.equal(r.status, 0, r.stderr)
+        assert.deepEqual(JSON.parse(r.stdout), ['function', [
+            '[w-serv-orm WServOrm] invalid opt.lockWaitMs: must be an integer from 1 to 2147483647, using default 600000',
+            '[w-serv-orm getProc] invalid opt.checkTimeoutMs: must be an integer from 1 to 2147483647, using default 10000',
+        ]])
+    })
+
 })

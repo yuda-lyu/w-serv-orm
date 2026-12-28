@@ -11,7 +11,7 @@
   2. **註冊函數返回時即生效**(同步推入該實例之陣列,不經計時器): 之後開始之 procOrm 呼叫皆套用,已在執行中者不套用(規則 3 之快照).原延後 1 ms 生效: 註冊後立即到來之請求不受檢查而放行,且沒有任何訊息.已移除之 `opt.onTrace` 仍以第 2 參數(一般物件)傳入者拋 Error(R-COMPAT-01 規則 3;靜默忽略會使等待其通知者永遠等不到),`addFunCheck` 另推入恆 reject 之守門函數(同註冊非函數);`undefined`、`null` 與非一般物件之第 2 參數(如 `forEach` 之索引)不看.`opt.onTrace` 只讀一次;**讀取拋錯(getter、Proxy 之陷阱)或 `opt` 無法判讀者(已撤銷之 Proxy 等,wsemi `getOptReader(…).opt` 為 `unreadable`)視同仍給了 `onTrace`**,走同一分支: `addFunCheck` 先推入守門函數,再拋同一固定訊息,不外流讀取時之錯誤(原樣拋出者守門函數未推入,使用端吞掉註冊之例外時該實例即沒有檢查).
   3. 呼叫順序:
      - check(`runCheck`): 依註冊次序逐一呼叫,任一不通過即停止,其後之 check、前處理、mapOrm、後處理皆 0 次.三要件: ①**等候後恰為 `true` 才放行**,其他任何值(`undefined`、`null`、`false`、`1`、`'true'`、`{ state: 'error' }`、`new Boolean(true)` 等)一律 reject 固定字串 `permission denied`;②**時限** `opt.checkTimeoutMs`(每個 check 各自計時,wsemi `pmTimeout`,預設 10000,1 至 2147483647 之整數,無效者取預設),逾時亦 reject `permission denied`,其後之結果捨棄;③自身拋錯或 reject 者轉出其值(經 `diag.err`),帶 `code: 'TIMEOUT'` 者亦然,以 `pmTimeout` 之觀察回調分辨是否為本套件之逾時,不看錯誤之代碼.時限無法中斷同步執行中之函數,逾時後該函數仍在執行,使用端須於其內自帶時限(README、JSDoc 已載明).診斷 `addFunCheck denied`、`addFunCheck timeout` 之標籤與摘要不含表名(此時尚未驗證,為呼叫端輸入)與回傳值.
-     - 前處理: 逐一呼叫;回傳須為含 input 之物件,否則 reject.
+     - 前處理: 逐一呼叫;回傳須為含 input 之物件,否則 reject.回傳物件之 `input` 只讀取一次,讀取即拋錯者同前處理拋錯(經 `diag.err`)(R-SNAP-01).
      - mapOrm.
      - 後處理: 逐一呼叫;output 為前一個之回傳值.
      - 迭代前取快照,呼叫進行中才註冊者不套用於該次呼叫.
@@ -30,8 +30,8 @@
 - 單一擁有者: `src/checkOptRemoved.mjs` checkOptRemoved.收 opt 之進入點皆呼叫: `src/WServOrm.mjs` WServOrm(於建構最前)、`src/getProc.mjs` getProc.亦供使用端包裝層以其自身之 opt 直接呼叫(只看三鍵,其他鍵不受影響),見 R-COMPAT-01.
 - 規則:
   1. procOrm 不檢查使用者,也不依使用者過濾數據;userId 只供寫入稽核欄位(userId、userIdUpdate)與交給擴充函數.
-  2. useCheckUser、getUserById、useExcludeWhenNotAdmin 已移除.未給、null、false 接受;其餘值拋 Error,不靜默忽略.直接呼叫 getProc 者亦同,訊息與 WServOrm 相同.
-  3. WServOrm 之檢查須早於建立各資料表 ORM(`src/WServOrm.mjs` WServOrm 內,checkOptRemoved 之呼叫先於 getWoItems).否則拋錯時已開啟之 ORM(如 lmdb 之檔案)無從關閉.WServOrm 再把 opt 交給 getProc,重複檢查無副作用.
+  2. useCheckUser、getUserById、useExcludeWhenNotAdmin 已移除.未給、null、false 接受;其餘值拋 Error,不靜默忽略.直接呼叫 getProc 者亦同,訊息與 WServOrm 相同.**只看一般物件之自有屬性,每鍵只讀一次**(2026-12-28 so1727;跨套件規格〈輸入參數之檢測機制〉V4、V6): `opt` 不是一般物件(陣列、函數、類別實例)或鍵為繼承而來者視為未給,與 wsemi `getOptReader` 對 `opt` 之認定相同(此等 `opt` 之其餘選項本即不被採用);讀取拋錯者不攔截,無從確認未給即不得放行.
+  3. WServOrm 之檢查須早於建立各資料表 ORM(`src/WServOrm.mjs` WServOrm 內,checkOptRemoved 之呼叫先於 getWoItems).否則拋錯時已開啟之 ORM(如 lmdb 之檔案)無從關閉.WServOrm 交 getProc 者為讀取器快照組成之新物件,不含已移除之三鍵,故建立 ORM 之後不再因 `opt` 而拋錯(R-SNAP-01 規則 3;原把 `opt` 本身交給 getProc 重複檢查,兩次讀取之值不同者會於建立 ORM 之後拋錯).
   4. procOrm 開放給前端時,授權由開放處負責.本套件文件只寫「由開放處負責」,不寫死他套件之選項名(w-serv-webdata、w-serv-hapi 與本套件互不依賴).
 - 依據:
   - useCheckUser 只查使用者存在且啟用,是認證不是授權,曾被 w-web-api 之 ADR-022 當成 ORM 層授權.
@@ -39,8 +39,9 @@
   - procOrm 同時被使用端之伺服端程式與資料通道以相同參數呼叫,在 procOrm 分不出來源.
   - 業主 2026-10-12 決定授權放在資料通道.
 - 盤點指令: Grep `src/`、`test/` 搜 `useCheckUser|getUserById|useExcludeWhenNotAdmin|isAdmin`;命中只應為 `src/checkOptRemoved.mjs`、WServOrm 之 JSDoc,以及專測已移除設定之 `test/unit-WServOrm.test.mjs` I03、I04、I08、I12、I13,`test/unit-options.test.mjs` OP17,`test/unit-publicmods.test.mjs` 之 REMOVED_KEYS、O3、O4(7 行).其餘測試照文件用法不傳 opt.
-- 測試: `test/unit-WServOrm.test.mjs` I03、I04、I08、I12、I13;`test/unit-options.test.mjs` OP17;`test/unit-publicmods.test.mjs` O1-O4.
+- 測試: `test/unit-WServOrm.test.mjs` I03、I04、I08、I12、I13;`test/unit-options.test.mjs` OP17;`test/unit-publicmods.test.mjs` O1-O5;`test/unit-snapshot.test.mjs` SN12、SN13.
 - 變更紀錄:
+  - 2026-12-28 so1727(晚於 1.1.97): 規則 2 改為只看一般物件之自有屬性(原以 lodash `get` 讀取,連繼承與函數上之屬性亦拋錯);規則 3 之 getProc 改收快照(README〈Breaking changes〉).
   - 1.1.9(2026-10-13).原預設 useCheckUser 為 true,未給 getUserById 時 procOrm 一律 reject;現未給 opt 即正常執行.
   - 1.1.9 之後(2026-10-13): 檢查抽為 `src/checkOptRemoved.mjs`,getProc 亦呼叫.1.1.9 之 getProc 只收 mapOrm,直接呼叫而傳入已移除設定者(w-web-sso 之 `spec/evidence/2026-10-12-usecheckuser-write-paths.mjs:35` 傳 `useCheckUser:true`)被靜默忽略.本套件測試原有 38 處仍傳 `useCheckUser:false` 等(`test/unit-WServOrm.test.mjs` 35 處、`test/unit-mapOrm.test.mjs` 2 處、`test/api-procOrm.test.mjs` 1 處),改為不傳.
 
@@ -78,7 +79,7 @@
      - 內容須為非空陣列,各筆 name 為字串且為 woItems 之**自有屬性**(Object.prototype.hasOwnProperty;原以 wsemi haskey 即 `in`,`constructor`、`toString` 等原型鏈名稱通過驗證,前面之表寫入後才以 TypeError 失敗而部分還原,外審 opus 二輪 F9,2026-10-17 修);於任何寫入之前驗證.
      - 各筆 `data` 須為陣列(空陣列為空表),同於任何寫入之前驗證,否則 reject `invalid backup data, rs[<k>].data is not an array`.
      - `getDb.recover` 之 `opt` 給了(不是 `undefined`、`null`)而不是一般物件(類別實例、繼承之選項、陣列、原始值、函數、無法判讀之 Proxy)者,於讀檔與寫入之前 reject `invalid opt: must be a plain object`: 它決定是否建表與模型之寫入位置,視為未給會改變寫入之範圍而沒有提示.以 wsemi `getOptReader(…).opt` 判定.`opt.bRela` 同理: 給了而不是布林(含讀取即拋錯)者,於讀檔與寫入之前 reject `invalid opt.bRela: must be a boolean`(`rd.strict`),`undefined`、`null` 為未給(`false`).低階 recover(即實例之 `recover`)之參數同理: `needCreateStorage` 給了而不是布林者 reject `invalid needCreateStorage: must be a boolean`,`genModels` 給了而不是函數者 reject `invalid genModels: must be a function`,皆於檢查檔案之前,各一則只列型別之診斷;`undefined`、`null` 為未給.`backup` 與 WServOrm 之 `opt` 不是一般物件者維持視為未給.
-     - 模型產生器(`genModels`、`opt.genModelsByTabs`)可為非同步,**等其完成才建表與寫入**;拋錯或 reject 者不寫入任何一表並 reject 該值(經 `diag.err`).`opt.fdModels` 為寫入目標,給了而無效者於讀檔之前 reject(`strictPath`).
+     - 模型產生器(`genModels`、`opt.genModelsByTabs`)可為非同步,**等其完成才建表與寫入**;拋錯或 reject 者不寫入任何一表並 reject 該值(經 `diag.err`).`opt.fdModels` 為寫入目標,給了而無效(含空字串與純空白)者於讀檔之前 reject(`strictPath` 加 `nonBlank: true`,與 w-data-collector 之同名參數同;純空白原當成有效路徑而以空白為資料夾名輸出).模型產生器所收之 `tabs` 以 defineProperty 逐表寫入,使任何表名皆為自有屬性(同 getWoItems).
      - 以 insert 還原(主鍵已存在即略過),故資料表須先清空.
      - **insert 沒有明確回報成功不得當成功**(2026-10-23 orm-run04,主控裁示原則 1、4;2026-12-24 so1533 改為只認 `ok === 1`): 各表 insert 之回傳以 `src/isOrmFail.mjs`(R-ORM-RESULT-01 規則 1)判讀,失敗即於該表停止並 `throw new Error(...)`(R-ERR-01 規則 2: recover 由本套件產生之錯誤為 Error),之後之表不寫入.訊息 `failed to recover data into table[<表名>]: <ORM 回傳原文,逐筆陣列則為失敗筆 [{k,id,err}] 至多前 10 筆,超過附 ", ... (N in total)">`,另接 `; tables already written: <先前已完成 insert 之表,以 ", " 串接>`(無則省略;空表只建表而未呼叫 insert,不列入).ORM 回傳原文無法序列化(BigInt、循環、`toJSON` 拋錯)者為只含型別之固定字樣 `<cannot be serialized: <型別>>`(`getShowRaw`,與 genTestData 共用),仍列表名與已寫入之表.伺服器端工具,訊息含 ORM 原文(同 genTestData 之 `failed to write test data into table[k]`);主鍵與原文**逐值遮罩後才組成文字**(R-DIAG-01 規則 5),應有之各筆於呼叫 insert 之前取得(`getRowsExpect`: ORM 可能取空傳入之陣列).
      - **開始寫入之後,任何失敗一律列出失敗之表與已寫入之表**(2026-12-25): ORM 之 `insert`、`createStorage` 自身 reject 或同步拋錯者,所拋為相同格式之 Error,以起首之固定詞彙分辨步驟——寫入為 `failed to recover data into table[<表名>]: <原錯誤之訊息>`,建表為 `failed to create storage for table[<表名>]: <原錯誤之訊息>`,皆接同一已寫入清單(無則省略).原錯誤之訊息先經 `diag.err` 遮罩(取得文字後再遮一次)才截短至 1,000 字元,沒有訊息之物件為其 JSON 文字,仍無文字者依序改取其 `original`、`parent` 之訊息(讀不到內容者略過),皆無者為 `<no message: <型別>>`,自身、`original`、`parent` 有字串 `code` 者附第一個(`<no message: <型別>, code: <代碼>>`;連線失敗之錯誤可能訊息為空而原因只在 `errors` 或 `code`,`errors` 有訊息者列其各項)(`getShowErr`,與 genTestData 共用;取值之規則見 R-DIAG-01).原錯誤(遮罩後;無須遮罩者為同一物件)置於 `cause`,其 `code` 等由 `cause` 取得.判讀 insert 之回傳而拋錯者(元素之 `ok`、`err` 為拋錯之存取器)同此格式.模型產生器失敗時尚未寫入任何表,原樣轉出(見上).
@@ -90,7 +91,7 @@
   - 各表依序讀取,不是同一時點之快照.
   - 逐表寫入中途失敗時(`insert` 或 `createStorage` reject 或拋錯,或 insert 沒有明確回報成功),先前之表已寫入,之後之表不建表也不寫入;失敗訊息一律列出失敗之表與先前已寫入之表(規則 3).
 - 測試: `test/unit-getDb.test.mjs` B01-B12、B04b(備份之 name 為原型鏈名稱即於寫入前 reject)、B05b-B05f(orm-run04: insert 回報失敗之聚合形、陣列形、首表失敗與 10 筆上限、各形狀之判定、低階 recover);`test/unit-bkrecover.test.mjs` BR01-BR04、BR20(備份)、BR11-BR19、BR19b、BR19c(還原;BR19 為 `opt` 不是一般物件,BR19b 為 `bRela` 不是布林,BR19c 為實例之 `genModels`、`needCreateStorage` 型別不對)、BR41-BR49(還原中途失敗: 三張表 × insert 與 createStorage 之 reject 與同步拋錯、`cause`、遮罩、空表、無法序列化之回傳、診斷、空訊息之連線錯誤、包裝後之連線錯誤、不是 Error 之原錯誤、依實例之連線網址遮罩);`test/unit-diaglog-tools.test.mjs` T17、T18;`test/unit-diaglog-wire.test.mjs` B05、B06;`test/unit-isOrmFail.test.mjs` V01-V03.
-- 變更紀錄: 1.1.8(原 getDb 吞錯、bRela 必失敗、壞檔或空陣列假成功);2026-12-24 so1533(晚於 1.1.94): 規則 2、3 之 select 與 `data` 須為陣列、檔名、原子寫入、等候模型產生器、`fdModels` 無效即 reject(README〈Breaking changes〉);2026-12-25(晚於 1.1.94): 還原中途 ORM reject 或拋錯者改為列出表名與已寫入之表之 Error(原原樣轉出),無法序列化之回傳仍列表名,`getDb.recover` 之 `opt` 不是一般物件、`opt.bRela` 不是布林,實例之 `recover` 之 `genModels` 不是函數、`needCreateStorage` 不是布林即 reject(README〈Breaking changes〉).實例之 `closeAll` 見 R-CLOSE-01.
+- 變更紀錄: 1.1.8(原 getDb 吞錯、bRela 必失敗、壞檔或空陣列假成功);2026-12-24 so1533(晚於 1.1.94): 規則 2、3 之 select 與 `data` 須為陣列、檔名、原子寫入、等候模型產生器、`fdModels` 無效即 reject(README〈Breaking changes〉);2026-12-25(晚於 1.1.94): 還原中途 ORM reject 或拋錯者改為列出表名與已寫入之表之 Error(原原樣轉出),無法序列化之回傳仍列表名,`getDb.recover` 之 `opt` 不是一般物件、`opt.bRela` 不是布林,實例之 `recover` 之 `genModels` 不是函數、`needCreateStorage` 不是布林即 reject(README〈Breaking changes〉);2026-12-28 so1727(晚於 1.1.97): `fdModels` 純空白即 reject(`unit-bkrecover` BR38)、`tabs` 以 defineProperty 寫入(`unit-getDb` B13).實例之 `closeAll` 見 R-CLOSE-01.
 
 ## R-CLOSE-01 各資料表 ORM 之關閉: 逐一嘗試全部、失敗不靜默;建構中途失敗者關閉先前已建立者
 
@@ -131,3 +132,35 @@
 - 變更紀錄:
   - 1.1.8 開發時曾刪除 `src/getItemsFail.mjs`,經複審發現 w-web-sso 以深層路徑引用而改為轉出之相容檔.
   - 1.1.9 之後(2026-10-13): 刪除該相容檔與其測試 K08;規則 2、3 依業主指示訂定.原盤點指令之 glob(`**/w-web-*/{server,src,test}/*.mjs`)漏掉 g_ 腳本、`test/tools/` 與 `spec/evidence/`,已改.
+
+## R-SNAP-01 檢查之值即使用之值: 呼叫端之物件於等候之前取快照,各值只讀一次
+
+- 狀態: 已套(2026-12-28 so1727;晚於 1.1.97).
+- 單一擁有者: `src/WServOrm.mjs` snapArr、snapBaseline、snapContract、getTabsLock 與建構時之 optProc;`src/getMapOrm.mjs` snapRowsDel(刪除之列)與 adjustData(寫入之列,深複製);`src/getProc.mjs` procOrm 之 optOrm、inputOut;`src/checkOptRemoved.mjs` checkOptRemoved.
+- 規則:
+  1. 檢查呼叫端之物件之後,若須等候(`await`)才使用,使用者一律為等候之前所取之快照;其後呼叫端改動所傳之物件,不影響該次之檢查、寫入與刪除.
+  2. 檢查與使用之間沒有等候者,同一個值只讀取一次(存取器與 Proxy 每次讀取可回不同值),不得先讀來檢查、再讀來使用.
+  3. 選項(`opt`)之各鍵於建構時由 wsemi `getOptReader` 各讀一次(跨套件規格〈輸入參數之檢測機制〉V11).WServOrm 交 getProc 者為讀取器之快照組成之新物件,不含已移除之三鍵: 建立資料表 ORM 之後不再讀取 `opt`,不因其值改變而於建構中途拋錯(拋錯時已開啟之 ORM 沒有實例可關閉).讀取拋錯之鍵以三鍵皆不接受之值(`NaN`)代之,使 getProc 照舊取預設並提示.
+  4. 快照不改變交給 ORM 之內容: 刪除之列之快照沿用原型、以描述子複製自有屬性(含 Symbol 鍵與不可列舉者),不執行存取器;陣列、函數、原始值之列原樣交後端逐筆處置.`contract` 於 `checkContract` 通過之後才取快照,`compareBaseline` 再驗快照.
+  5. 快照不得使不合格之大輸入變貴: 陣列遇空洞即止並留一個 `undefined`(其後必被拒收),不逐格走訪稀疏巨陣列.
+- 依據: 兩件外審(so1727);跨套件規格〈輸入參數之檢測機制〉V11、〈多人同時編輯之寫入契約〉(比對所用之基準須為客戶端送出者).
+- 盤點指令: Grep `src/` 搜 `snapArr\(|snapBaseline\(|snapContract\(|snapRowsDel\(|optOrm|inputOut`(快照站);另搜 `\bawait\b`(等候點),逐一看其後是否仍讀取呼叫端傳入之物件.
+- 站點全集與判準(2026-12-28;凡等候之前檢查、等候之後使用者):
+
+  | 站點 | 等候 | 處置 |
+  |---|---|---|
+  | procOrm 之 `opt` | 檢查函數、前處理 | 已套(optOrm) |
+  | procOrm 前處理回傳物件之 `input` | 無(同一值讀兩次) | 已套(inputOut) |
+  | execMapOrm 之 mix `del` | 新增步驟 | 已套(snapRowsDel,於各項列檢查之後、任何 ORM 呼叫之前) |
+  | execMapOrm 之 `del` 加 `mustExist` | 存在檢查 | 已套(snapRowsDel) |
+  | execMapOrm 之 insert、save、mix 之 `add` | 存在檢查 | 原即符合: adjustData 於任何 ORM 呼叫之前深複製 |
+  | execMapOrm 之 mix `diff` | 新增、刪除步驟 | 已套: 列由 adjustData 於任何 ORM 呼叫之前深複製;是否執行寫入步驟亦以該複本(diffAdj)為準,原以呼叫端陣列之長度判斷,於等候期間被清空者漏寫而回報成功(主控驗收時以隨機改動測出,SN16) |
+  | withTabLocks 之 `tableNames` | 取鎖 | 已套(getTabsLock 每索引讀一次,回傳新陣列) |
+  | guardWrite 之 `tables`、`baseline`、`contract` | 取鎖、`read` | 已套;五鍵本身由 getInputGuard 以描述子各取一次 |
+  | WServOrm、getProc、getDb、genTestData、getSettings 之 `opt` | 建構中建立 ORM | 已套(getOptReader;checkOptRemoved 每鍵一次) |
+  | procOrm 之 `input` 於檢查函數執行期間 | 檢查函數 | 刻意不套: 檢查函數所收之 `input` 即呼叫端之物件(R-HOOK-01 規則 4),列之檢查與快照皆於其後進行,故寫入者仍為檢查過之內容 |
+  | execMapOrm 之 select、delAll、單獨之 `del`(未帶 `mustExist`) | 無 | 不適用: 檢查後立即交 ORM |
+  | getDb、getDbBackupAndRecover、genTestData 之 `woItems`、`ds` | 逐表寫入 | 刻意不套: 部署者之程式設定,非每次呼叫之輸入;備份內容由檔案讀得,為本套件自有 |
+
+- 測試: `test/unit-snapshot.test.mjs` SN01-SN16(不起子行程,使變異檢查可用單一行程模式);`test/unit-options.test.mjs` OP19(讀取拋錯之選項照舊提示,子行程);`test/unit-objcopy.test.mjs` S01(mix 之 `del` 交 ORM 者為內容相同之快照).
+- 已知限制: 檢查函數執行期間呼叫端改動 `input` 者,寫入者為改動後而通過列檢查之內容;檢查函數以 `input` 之內容判斷放行者,呼叫端須自行保持 `input` 不變,或於檢查函數、前處理內另行確認.

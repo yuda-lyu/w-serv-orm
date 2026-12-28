@@ -791,6 +791,25 @@ describe('procOrm opt: mustExist 只改不增與刪除未命中(規格 §6、V6�
         assert.strict.equal(r2[0].nDeleted, 1)
     })
 
+    it('M16 存在檢查只認讀回列之有效主鍵: 缺id、null、空字串、非有限數字、布林、物件之列不使同字樣之主鍵被當成存在; 字串、有限數字、BigInt照常', async function() {
+        for (let [id, row] of [['undefined', {}], ['undefined', { id: undefined }], ['null', { id: null }], ['NaN', { id: NaN }], ['Infinity', { id: Infinity }], ['true', { id: true }], ['[object Object]', { id: {} }], ['a1', { id: ['a1'] }], ['undefined', null]]) {
+            for (let mode of ['save', 'del']) {
+                let { so, m } = mkSo()
+                m.plan.select = () => [row]
+                let e = await quiet(() => getReject(so.procOrm('u', 'a', mode, [{ id, name: 'n' }], { mustExist: true })))
+                assert.strict.equal(e, 'rowNotFound', `${mode} ${id}`)
+                assert.strict.equal(m.callsOf(mode).length, 0, `${mode} ${id}`)
+            }
+        }
+        for (let [id, row] of [['undefined', { id: 'undefined' }], ['null', { id: 'null' }], ['12', { id: 12 }], ['12', { id: 12n }]]) {
+            let { so, m } = mkSo()
+            m.plan.select = () => [null, {}, row]
+            m.plan.del = () => [{ n: 1, nDeleted: 1, ok: 1 }]
+            await so.procOrm('u', 'a', 'del', [{ id }], { mustExist: true })
+            assert.strict.equal(m.callsOf('del').length, 1, id)
+        }
+    })
+
     it('M12 opt驗證: 非純物件、未知鍵(含拼錯)、非布林、存取器、symbol鍵 → 固定字串reject, 任何讀寫之前', async function() {
         let { so, m } = mkSo()
         let p = proc(so)

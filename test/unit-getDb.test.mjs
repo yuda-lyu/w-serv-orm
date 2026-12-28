@@ -244,6 +244,28 @@ describe('getDb備份與還原', function() {
         assert.strict.deepEqual(log.map((v) => v.fn), ['createStorage', 'insert'])
     })
 
+    it('B13 genModelsByTabs收到之tabs含每一個有settings之表, 表名與物件內建成員同名者亦為自有屬性且不改原型', async function() {
+        let names = ['__proto__', 'constructor', 'toString', 'tests']
+        let ds = {}
+        for (let name of names) {
+            Object.defineProperty(ds, name, { value: { settings: { id: { pk: true, comment: name } } }, writable: true, enumerable: true, configurable: true })
+        }
+        let got = null
+        let fp = writeBackup('rela3.json', JSON.stringify([{ name: 'tests', data: [] }]))
+        let genModelsByTabs = (fdm, tabs) => {
+            got = tabs
+        }
+        await quiet(() => getDb.recover(mkWoItems([]), fp, { bRela: true, ds, genModelsByTabs, bLog: false }))
+        assert.strictEqual(Object.getPrototypeOf(got), Object.prototype)
+        assert.deepStrictEqual(Object.keys(got), names)
+        for (let name of names) {
+            assert.strictEqual(Object.getOwnPropertyDescriptor(got, name).value.id.comment, name)
+        }
+        got.tests = 1 //照舊為可改寫之一般屬性
+        delete got.toString
+        assert.deepStrictEqual(Object.keys(got), ['__proto__', 'constructor', 'tests'])
+    })
+
     it('B08 低階recover之備份內容無效即reject', async function() {
         //P4-2: WServOrm實例上之recover即此低階函數
         let fp = writeBackup('bad2.json', '{bad')

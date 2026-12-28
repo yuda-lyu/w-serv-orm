@@ -281,6 +281,20 @@ out([r1, n])`)
         assert.deepEqual(log, ['t1.insert'])
     })
 
+    it('BR38 bRela為true而opt.fdModels只含空白字元者reject, 先於模型產生與任何寫入; 前後帶空白而有內容者照收', async function() {
+        let ds = { t1: { settings: { id: { pk: true } } } }
+        let fp = write('rela-blank.json', [{ name: 't1', data: [{ id: 'a' }] }])
+        let log = []
+        let gen = (fdm) => log.push(fdm)
+        for (let fdModels of [' ', '   ', '\t', '\n', '\u3000']) {
+            let e = await getReject(quiet(() => getDb.recover(mkItems(log), fp, { bRela: true, ds, genModelsByTabs: gen, fdModels, bLog: false })))
+            assert.equal(e.message, 'invalid opt.fdModels: must be a non-blank string', JSON.stringify(fdModels))
+        }
+        assert.deepEqual(log, [])
+        await quiet(() => getDb.recover(mkItems([]), fp, { bRela: true, ds, genModelsByTabs: gen, fdModels: './m 3', bLog: false }))
+        assert.deepEqual(log, [path.resolve('./m 3')])
+    })
+
     it('BR17 fdModels為相對路徑者以模組載入時之工作目錄解析, 未給者為./models; 只交有settings之表', async function() {
         let ds = { t1: { settings: { id: { pk: true } } }, x: {}, y: { settings: {} } }
         let fp = write('rela2.json', [{ name: 't1', data: [] }])

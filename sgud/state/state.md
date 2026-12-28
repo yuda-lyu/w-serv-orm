@@ -2,8 +2,13 @@
 
 本檔只記現況: 各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證或發布之版本.過程與教訓寫入 `sgud/exp/`.接續工作先讀本檔.(2026-10-22 第 110 項 run01 新建)
 
-- 套件: `w-serv-orm`,伺服器端 ORM 操作封裝.`package.json` 版本 1.1.94(2026-12-24 所見;發布由使用者處理).依賴: `wsemi ^1.9.127`、`w-data-collector ^1.0.114`、`json5 ^2.2.3`;開發依賴 `w-orm-lowdb ^1.0.114`、`w-package-tools ^1.1.42`.
-- 2026-12-24 so1533(第 1533、1538、1058 項屬本套件之部分;晚於 1.1.94,**不相容**,逐條見 README〈Breaking changes〉最前一節):
+- 套件: `w-serv-orm`,伺服器端 ORM 操作封裝.`package.json` 版本 1.1.97(2026-12-28 所見;發布由使用者處理).依賴: `wsemi ^1.9.129`、`w-data-collector ^1.0.117`、`json5 ^2.2.3`;開發依賴 `w-orm-lowdb ^1.0.119`、`w-package-tools ^1.1.46`.
+- 2026-12-28 so1727(兩件外審之發現 16 條;晚於 1.1.97,**含不相容**,逐條見 README〈Breaking changes〉最前一節):
+  - 檢查過之輸入即執行所用之輸入: procOrm 之 `opt`、mix 之 `del` 與 `diff`、帶 `mustExist` 之 `del`、`withTabLocks` 與 `guardWrite` 之輸入於等候之前取快照,選項與前處理回傳之 `input` 只讀一次(新規則 R-SNAP-01).
+  - 已移除設定之檢查只看一般物件之自有屬性(R-AUTH-01);`getDb.recover` 之 `fdModels` 純空白即 reject、`tabs` 含任何表名(R-DB-01);存在檢查只認有效主鍵(R-ONLYMOD-01);條件內函數值與 Symbol 值一律由本層拒收(R-OBJ-01).
+  - 只改文件: `digestRow` 之列可為類別實例、`order` 之非十進位字樣依 `Number()`、回傳物件範例補 `withTabLocks` 與 `guardWrite`.
+  - 新測試 `unit-snapshot`;另於 `unit-objcopy`、`unit-guard`、`unit-getDb`、`unit-bkrecover`、`unit-publicmods`、`unit-baseline`、`unit-options` 增案.
+- 2026-12-24 so1533(第 1533、1538、1058 項屬本套件之部分;晚於 1.1.94,**不相容**,逐條見 README〈Breaking changes〉次一節):
   - 檢查函數恰回 `true` 才放行,其餘與逾時(`opt.checkTimeoutMs`,預設 10000)皆 reject `permission denied`;擴充函數註冊即生效,`opt.onTrace` 移除(R-HOOK-01).
   - `guardWrite` 之未知鍵、存取器、給了 `contract` 而沒寫 `baseline` 鍵者 reject(R-GUARD-01);等候表鎖上限 `opt.lockWaitMs`(預設 600000),逾時 reject `lockWaitTimeout`(R-LOCK-01).
   - ORM 回傳只認 `ok === 1`(R-ORM-RESULT-01);procOrm 之訊息只列位置,不列主鍵、表名、模式(R-MSG-01).
@@ -26,7 +31,7 @@
 - 2026-10-29 tm-servorm(計時器測試修正輪,未提交、未發布): **擴充函數生效(本套件唯一自有計時器 `src/getProc.mjs` `addFun` 之 1ms)提供 `opt.onTrace`**(R-TRACE-01,`rulebook_timer.md`;規格: 主控 dspec `計時器相關函數之觀察回調與測試.md`):`addFunCheck/addFunPreProcessing/addFunPostProcessing(f, opt)` 之選用第 2 參數,生效當下同步通知凍結事件 `{ type: 'active', hook, n }`;未給時行為不變(純擴充,無破壞性變更);事件由 wsemi `getTrace` 產生.測試 20 個 C 類案(`unit-WServOrm`、`unit-guard`、`unit-keepuser`、`unit-objcopy`、`unit-pkcast` 之 `addFun*` 後固定 `wait` 全數 37 處註冊站點)改以 `test/tools/hookKit.mjs` 之 `addHook`/`settle` 等 `active` 事件;新增 `unit-hookTrace`(HT01-HT11:事件格式、n、P3 預設不變、P4 回調拋錯/rejection/回傳值/非函數、實例隔離、順序與重入、getProc 直用);**效能時限 (d) 6 案**(`api-objcopy` A28、`unit-diaglog` O14f、`unit-objcopy` L02/S04/S06/S13)改以本行程 CPU 時間(`test/tools/cpuBound.mjs`)斷言,裕度見 `rulebook_timer.md`.升相依 `wsemi ^1.9.29`、`w-orm-lowdb ^1.0.39`.全套(`mocha --parallel "test/*.test.mjs"`)574 案 0 失敗(改造前 563 案 + 新增 HT01-HT11);改造前測試原樣對新 src 563 案 0 失敗;eslint 0 錯誤;負載試驗(8 壓力行程/事件迴圈阻塞 400:1000/重度 1500:3000)前後皆 0 失敗(基準本即穩定,改善證據為變異 P01 與耗時);變異 H 缺陷 15 項新測試全擊殺、T 事件 7 項全擊殺.版本號與 `script.txt` 未動.驗證與負載試驗數據見主控任務 `20261029050859` 之 `agent-out/tm-servorm-修正報告.md`.
 - 2026-11-20 osv557(第 557 項下游配合,未提交、未發布;`package.json` 版本與 `script.txt` 未動): `devDependencies` 之 `w-orm-lowdb` 由 `^1.0.69` 升為 `^1.0.72`(Verdaccio;lock 同步).升版後全套修前 1 案紅(`api-objcopy` A27 之「繼承數字 id」直呼案: 後端對「給了而非字串」之主鍵改為拒絕,不再靜默換新主鍵),已依新規則改寫測試期望(**產品碼 0 行為改動**;`src/getMapOrm.mjs:129` 僅註解補一句),見 `rulebook_obj.md` R-OBJ-01 規則 7 之第 557 項之註.盤點: `src/`、`test/` 對 w-orm 系之錯誤訊息字面(無,所見訊息皆本層自有)、error 事件 `data`(無訂閱)、`autoGenPk`(無引用)皆 0 依賴.
 - 2026-11-20 osv568b(第 569 項下游配合,未提交、未發布;`package.json` 版本與 `script.txt` 未動): `devDependencies` 之 `w-orm-lowdb` 升為 `^1.0.73`(Verdaccio;lock 同步).後端改為**主鍵只認自有可列舉之資料屬性**(繼承或自有不可列舉者視為未帶,`autoGenPk` 開則補新主鍵),與本層 R-OBJ-01 規則 7 ① 同口徑.升版後全套修前 1 案紅(671 過/1 敗: `api-objcopy` A27 之「直呼 reject」對照塊);探針 26 格(12 形態 × insert、save,加 del 2 格,直呼 vs procOrm)表內容全同,故 A27 之直呼預言機案放回「繼承數字 id」「繼承字串 id」並新增「繼承字串 id 同庫內既有列 a1」,移除 osv557 之對照塊(依本層規則之獨立斷言段保留並加既有列不變),A27b 之繼承案改以直呼依序 insert、del 為預言機;**產品碼 0 改動**.修後全套 672 案 0 失敗;變異 M3(`getRowId` 讀原型鏈＋複本恆定義 id)使 A27、A27b 轉紅.見 `rulebook_obj.md` R-OBJ-01 規則 7 之第 569 項之註.
-- 全套測試: `npm test`(`mocha --parallel "test/*.test.mjs" --timeout 180000`).run01 只跑新增與受影響之 10 檔、run02 加 `unit-keepuser`、`api-keepuser` 共 13 檔(309 案 0 失敗),全套由主控於最末輪凍結碼跑一次.最近一次全套: 2026-12-25,803 案 0 失敗(`wsemi` 1.9.127、`w-data-collector` 1.0.114).
+- 全套測試: `npm test`(`mocha --parallel "test/*.test.mjs" --timeout 180000`).run01 只跑新增與受影響之 10 檔、run02 加 `unit-keepuser`、`api-keepuser` 共 13 檔(309 案 0 失敗),全套由主控於最末輪凍結碼跑一次.最近一次全套: 2026-12-28,829 案 0 失敗(`wsemi` 1.9.129、`w-data-collector` 1.0.117);另以隨機改動輸入之檢查 8 萬組 0 差異(改前之版本多數種類皆有差異).
 
 ## 一、procOrm 核心(既有,run01 未改其行為)
 
@@ -39,7 +44,7 @@
 | 診斷輸出(console)預設不含主鍵、資料值與 ORM 錯誤原文;`opt.logDetail`(布林,輸出遮罩後之細節)、`opt.funLog(label, safe, detail)`(取代 console,收遮罩後之細節);工具路徑同處理;procOrm 回傳契約不變(2026-10-28 orm-run01;2026-10-29 mig-servorm 改用 wsemi 共用模組,細節遮罩憑證) | R-DIAG-01(`rulebook_diag.md`,依 dspec〈診斷輸出與遮罩〉與 wsemi R-DIAG-01) | `unit-diaglog` P01-P52/C01-C02/O01-O06、O08、O11-O16/S01-S05、`unit-diaglog-tools` T01-T18、`api-diaglog` A01-A06、`unit-diaglog-wire` A/B/C/D/E/F | 已套,未發布 |
 | 對外錯誤值不含連線憑證: 外來值(擴充函數、ORM 建構與 close、backup/recover/genTestData 之外部呼叫)經 wsemi `diag.err`(副本、同類別;無須處理者身分不變),固定詞彙之 reject/throw 原樣,工具路徑訊息之主鍵與 ORM 原文逐值經 `diag.err` 後才組成文字 | R-DIAG-01 規則 5、6 | `unit-diaglog-wire` B01-B08、C01-C03、D01-D04、F01 | 已套,未發布 |
 | 公開 `SAFE_KEYS`(本套件 funLog 所產生之安全摘要的頂層鍵名單;下游 `genDiagFunLog(write, { safeKeys: SAFE_KEYS })` 之單一來源;`import { SAFE_KEYS } from 'w-serv-orm/src/safeKeys.mjs'`,凍結陣列、零 import);`getDiagBrief.mjs` 不匯入 wsemi 底線內部檔;`getUrlSecrets` 已刪除(2026-10-30 a-servorm) | R-DIAG-02(`rulebook_diag.md`) | `unit-diagsafe`(A1-A4、B1-B4、C1-C2)、`unit-diaglog-wire`(A11、C14、U22) | 已套(未提交、未發布) |
-| 公開子模組清單(README〈公開子模組〉公開表: `WServOrm.mjs`、`baseline.mjs`、`safeKeys.mjs`、`checkOptRemoved.mjs`、`getDb.mjs`、`genTestData.mjs`;內部檔表 7 檔含 `getMapOrm.mjs`、`getProc.mjs`;單一來源為 README 表,測試比對 `src/*.mjs`;新增或移除 `src/*.mjs` 須同步)(2026-10-31 pubmod-servorm) | R-PUBMOD-01(`rulebook_pubmod.md`) | `unit-publicmods`(A1-A3、B1、W1、K1、S1、O1-O4、G1-G3、T1-T4、I1-I3)、`test/tools/publicMods.mjs` | 已套(未提交、未發布);下游未改 |
+| 公開子模組清單(README〈公開子模組〉公開表: `WServOrm.mjs`、`baseline.mjs`、`safeKeys.mjs`、`checkOptRemoved.mjs`、`getDb.mjs`、`genTestData.mjs`;內部檔表 7 檔含 `getMapOrm.mjs`、`getProc.mjs`;單一來源為 README 表,測試比對 `src/*.mjs`;新增或移除 `src/*.mjs` 須同步)(2026-10-31 pubmod-servorm) | R-PUBMOD-01(`rulebook_pubmod.md`) | `unit-publicmods`(A1-A3、B1、W1、K1、S1、O1-O5、G1-G3、T1-T4、I1-I4)、`test/tools/publicMods.mjs` | 已套(未提交、未發布);下游未改 |
 | 主鍵補值(未帶者)、主鍵給了而無效者整批拒絕(第 568 項)與字串型主鍵之數字轉型 | R-ID-01(規則 5 為第 568 項)、R-ID-02(`rulebook_id-find.md`) | `unit-pkcast`、`api-pkcast`、`unit-badid`、`api-badid` | 已套 |
 | 輸入形狀、mix 跨段同鍵 | R-INPUT-01、R-MIX-01(`rulebook_error-input.md`) | `unit-WServOrm`、`unit-mapOrm`、`unit-objcopy` | 已套 |
 | 使用端物件之迭代與複製(自有可列舉鍵、`__proto__` fail-closed、find 深度與共用子結構) | R-OBJ-01(`rulebook_obj.md`) | `unit-objcopy`、`api-objcopy` | 已套(第 82 項 run02 為最近一次修正) |
@@ -47,7 +52,8 @@
 | 擴充函數(恰為 `true` 才放行、時限、註冊即生效)、授權、實例隔離、備份還原、相容 | R-HOOK-01、R-AUTH-01、R-INST-01、R-DB-01、R-COMPAT-01(`rulebook_runtime.md`) | `unit-WServOrm`、`unit-hookcheck`、`unit-getDb`、`unit-bkrecover` | 已套 |
 | 各資料表 ORM 之關閉: `closeAll` 逐一嘗試全部;建構中途失敗者於背景關閉先前已建立者,原錯誤與同步拋出不變 | R-CLOSE-01(`rulebook_runtime.md`) | `unit-bkrecover` BR21-BR22、BR31-BR37 | 已套 |
 | 本套件無自有計時器;測試以診斷事件與可控之 Promise 同步;效能時限類以 CPU 時間斷言 | R-TRACE-01(`rulebook_timer.md`) | `test/tools/waitKit.mjs`、`test/tools/cpuBound.mjs` 之使用檔 | 已套 |
-| 選項型別錯誤取預設、`opt.debug` 提示(各進入點;例外 `getDb.recover` 之 `opt` 不是一般物件、`bRela` 或 `fdModels` 給了而無效,及實例之 `recover` 之 `genModels`、`needCreateStorage` 給了而無效,即 reject) | R-DIAG-01、R-DB-01 | `unit-options`、`unit-hookcheck` HC12、`unit-lockwait` LW11、`unit-bkrecover` BR19、BR19b、BR19c | 已套 |
+| 呼叫端之物件於等候之前取快照,各值只讀一次(檢查之值即使用之值) | R-SNAP-01(`rulebook_runtime.md`) | `unit-snapshot` SN01-SN15、`unit-options` OP19、`unit-objcopy` S01 | 已套 |
+| 選項型別錯誤取預設、`opt.debug` 提示(各進入點;例外 `getDb.recover` 之 `opt` 不是一般物件、`bRela` 或 `fdModels` 給了而無效,及實例之 `recover` 之 `genModels`、`needCreateStorage` 給了而無效,即 reject) | R-DIAG-01、R-DB-01 | `unit-options`、`unit-hookcheck` HC12、`unit-lockwait` LW11、`unit-bkrecover` BR19、BR19b、BR19c、BR38 | 已套 |
 
 ## 二、多人同時編輯之共用核心(第 110 項,run01,2026-10-22;規格: 主控 dspec `多人同時編輯之寫入契約.md`)
 
@@ -55,8 +61,8 @@
 |---|---|---|---|---|
 | 純函數: `digestRow`、`buildBaseline`、`compareBaseline`、`checkContract`、`isBaselineValid`、`cyrb53`(零 import、前後端同構、版本 h1 凍結);另**額外新增(任務原清單外,待裁示)** `pickWriteRow`(存檔白名單,V5)、`getRejectKey`(統一取拒收鍵) | R-BASELINE-01 | `src/baseline.mjs` | `unit-baseline`(D、K、P、F、C、H、S 系列,含 `vm` 同構與零 import 靜態檢查) | 已套,未發布 |
 | 每實例共用表鎖 `withTabLocks(tableNames, fn)`(碼元序取鎖、不可重入、巢狀取他表須一次宣告全部表、等候上限 `opt.lockWaitMs`) | R-LOCK-01 | `src/WServOrm.mjs` | `unit-guard` L01-L08(含 L03b 取鎖次序可觀察)、`unit-lockwait` LW01-LW11、`api-guard` R13 | 已套 |
-| 原子防護 `guardWrite({ tables, read, baseline, contract, write })`(只收五鍵,給 `contract` 者須寫明 `baseline`) | R-GUARD-01 | `src/WServOrm.mjs` | `unit-guard` W01-W12、`unit-lockwait` GI01-GI07、`api-guard` R07-R12、R09b、R15 | 已套 |
-| `procOrm(userId, woName, mode, input, opt)` 之 `opt.mustExist`(只改不增、刪除回報未命中、del 同批重複主鍵拒收、存在檢查分批每批 1000、opt 先於擴充函數驗證) | R-ONLYMOD-01 | `src/getMapOrm.mjs`、`src/getProc.mjs` | `unit-guard` M01-M15(含 M03b、M07b、M12b、M14b)、`api-guard` R01-R08、R05b、R14 | 已套,未發布 |
+| 原子防護 `guardWrite({ tables, read, baseline, contract, write })`(只收五鍵,給 `contract` 者須寫明 `baseline`,輸入於取鎖前取快照) | R-GUARD-01 | `src/WServOrm.mjs` | `unit-guard` W01-W12、`unit-lockwait` GI01-GI07、`unit-snapshot` SN07-SN10、SN15、`api-guard` R07-R12、R09b、R15 | 已套 |
+| `procOrm(userId, woName, mode, input, opt)` 之 `opt.mustExist`(只改不增、刪除回報未命中、del 同批重複主鍵拒收、存在檢查分批每批 1000、opt 先於擴充函數驗證) | R-ONLYMOD-01 | `src/getMapOrm.mjs`、`src/getProc.mjs` | `unit-guard` M01-M16(含 M03b、M07b、M12b、M14b)、`unit-snapshot` SN01、SN02、SN05、`api-guard` R01-R08、R05b、R14 | 已套 |
 | `procOrm(userId, woName, mode, input, opt)` 之 `opt.keepUserId`(insert 保留列上自有非空字串之 `userId` 為擁有者,`userIdUpdate` 仍記操作者;只適用 insert,其餘 mode、非布林、未知鍵於任何讀寫與擴充函數之前固定字串拒收;save 現行即不覆寫 `userId` 故不適用;2026-10-23 run02,使用端 w-web-sso T2①) | R-KEEPUSER-01 | `src/getMapOrm.mjs`(`getOptProc`、`hasOwnerUserId`、`adjustData`)、`src/getProc.mjs`(起首驗證) | `unit-keepuser` K01-K14、`api-keepuser` A01-A07 | 已套,未發布 |
 | 不提供 `getTabHash` 與任何雜湊快取(規格取捨) | R-BASELINE-01(依據) | — | — | 刻意不做 |
 
@@ -70,6 +76,7 @@
 - 下游(晚於 1.1.94 之不相容變更): 使用端之檢查函數須 `return true`;比對 `procOrm` 舊訊息(含主鍵或表名)之程式與測試須改;`lockWaitTimeout`、`permission denied` 可對應專用語系鍵.
 - 下游之一測試直接比對本套件 `src/getDiagBrief.mjs` 之 `NESTED` 宣告與其自身之巢狀鍵設定;`NESTED` 增 `cause` 後,該下游須同步增列.
 - 建構中途失敗之背景關閉沒有完成通知,也不設時限(R-CLOSE-01〈已知限制〉).
+- 檢查函數執行期間呼叫端改動 `input` 者,寫入者為改動後而通過列檢查之內容;檢查函數以 `input` 之內容判斷放行者,呼叫端須自行保持 `input` 不變(R-SNAP-01〈已知限制〉).
 - 各 `w-orm-*` 之逾時選項不經 `WServOrm` 轉傳(ORM 操作本身無時限);待 w-orm-postgresql 之逾時選項定案後一併處理.
 - `mustExist` 不支援 `mix`、`insert`、`select`、`delAll`(以固定字串拒收); 不支援 BigInt 主鍵(procOrm 本身不處理 BigInt id).
 - `keepUserId` 只支援 `insert`(其餘 mode、含 `mix` 以固定字串拒收);保留之 `userId`(擁有者)之授權由使用端負責;`String` 包裝物件之 `userId` 視為非字串(以操作者補).
