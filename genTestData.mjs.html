@@ -72,7 +72,7 @@ function getErrWrite(name, err, diag) {
  * 離線產製測試資料(公開子模組，見README〈公開子模組〉)
  *
  * 逐表(依ds之鍵序，一次一表)處理，任一表失敗即停止、之後之表不執行。預設mode為'funTestAndSave'：呼叫ds[表].funTestAndSave(woItems)；mode為'funTest'：呼叫ds[表].funTest(woItems)取資料列，經opt.hookFunTestData(rows)(選用，可為非同步)轉換後交woItems[表].save(rows)，save須回傳與rows等長之陣列且每一筆之ok為1，否則拋Error，訊息起首為`failed to write test data into table[表名]: `，其後列未確認成功之各筆(至多10筆並附總筆數，每筆含位置k、主鍵id與err，憑證已遮罩，id與err各至多1000字元)，回傳不是陣列者列其原文(無法序列化者為只含型別之固定字樣，如`&lt;cannot be serialized: object>`)；save拋錯或reject者亦為此起首之Error，其後列原錯誤之訊息，原值(憑證已遮罩)在cause；mode非此二值者同預設。
- * 使用端函數(funTestAndSave、funTest、hookFunTestData)拋出或reject之值原樣轉出，含連線憑證者為遮罩後之副本，見README〈對外錯誤值〉；診斷輸出依opt.bLog、opt.logDetail、opt.funLog(型別錯誤者忽略並用預設)，見README〈Diagnostic output〉。
+ * 使用端函數(funTestAndSave、funTest、hookFunTestData)拋出或reject之值原樣轉出，含連線憑證者為遮罩後之副本，見README〈對外錯誤值〉；失敗者另輸出一則標籤為'genTestData catch'之診斷(不含列之內容，不受opt.bLog影響)；診斷輸出依opt.bLog、opt.logDetail、opt.funLog(型別錯誤者忽略並用預設)，見README〈Diagnostic output〉。
  *
  * @param {Object} ds 輸入資料表設定物件，各表含funTestAndSave或funTest函數
  * @param {Object} woItems 輸入各資料表ORM實例物件(如WServOrm回傳物件之woItems)
@@ -82,7 +82,7 @@ function getErrWrite(name, err, diag) {
  * @param {Boolean} [opt.bLog=true] 輸入是否輸出進度訊息，預設true
  * @param {Boolean} [opt.logDetail=false] 輸入是否輸出含細節(連線憑證已遮罩)之診斷，預設false
  * @param {Function} [opt.funLog] 輸入使用端提供之紀錄函式(label, safe, detail)，給予時診斷輸出只交給它
- * @param {Boolean} [opt.debug=false] 輸入選項無效而取預設時是否提示布林值，預設false
+ * @param {Boolean} [opt.debug=false] 輸入選項無效而取預設時是否提示布林值，預設false；有opt.funLog者以(整句提示文字, { fn, reason, key })呼叫它，否則寫console.warn，同一行程內同一選項只提示一次
  * @returns {Promise&lt;undefined>} 回傳Promise，成功resolve undefined，失敗reject
  * @example
  *
@@ -120,66 +120,72 @@ async function genTestData(ds, woItems, opt = {}) {
     //hookFunTestData
     let hookFunTestData = rd('hookFunTestData', null, isfun, 'a function', 'none')
 
-    //pmSeries
-    await pmSeries(ds, async (v, k) => {
+    //pmSeries, 失敗者輸出一則診斷後原樣轉出; 不受bLog影響(其只管進度), 同getDb
+    try {
+        await pmSeries(ds, async (v, k) => {
 
-        if (mode === 'funTestAndSave') {
+            if (mode === 'funTestAndSave') {
 
-            //funTestAndSave
-            let rs = await ext(() => v.funTestAndSave(woItems))
+                //funTestAndSave
+                let rs = await ext(() => v.funTestAndSave(woItems))
 
-            if (bLog) {
-                diag(`${k}.funTestAndSave`, { n: getBriefCount(rs) }, () => rs)
-            }
-        }
-        else {
-
-            //funTest
-            let rs = await ext(() => v.funTest(woItems))
-
-            //hookFunTestData
-            if (hookFunTestData !== null) {
-                let rsIn = rs
-                rs = await ext(() => hookFunTestData(rsIn))
-            }
-
-            //rows, 應有結果之各筆, 於交給ORM之前取得(ORM可能改動傳入之陣列)
-            let rows = getRowsExpect(rs)
-
-            //err, 寫入失敗之錯誤, 一律列出失敗之表
-            let err = null
-            try {
-
-                //save
-                let rss = await woItems[k].save(rs)
-
-                if (!Array.isArray(rss)) {
-
-                    //check, 不是陣列者無從確認任何一筆, 內文列ORM回傳原文(R-ORM-RESULT-01)
-                    err = new Error(getMsgWrite(k, getShowRaw(rss, diag)))
+                if (bLog) {
+                    diag(`${k}.funTestAndSave`, { n: getBriefCount(rs) }, () => rs)
                 }
-                else {
+            }
+            else {
 
-                    //check, 逐筆檢查, 沒有明確回報ok為1者(含少一筆)皆列為失敗
-                    let fails = getItemsFail(rss, rows)
-                    if (size(fails) > 0) {
-                        err = new Error(getMsgWrite(k, getShowFails(fails, diag)))
+                //funTest
+                let rs = await ext(() => v.funTest(woItems))
+
+                //hookFunTestData
+                if (hookFunTestData !== null) {
+                    let rsIn = rs
+                    rs = await ext(() => hookFunTestData(rsIn))
+                }
+
+                //rows, 應有結果之各筆, 於交給ORM之前取得(ORM可能改動傳入之陣列)
+                let rows = getRowsExpect(rs)
+
+                //err, 寫入失敗之錯誤, 一律列出失敗之表
+                let err = null
+                try {
+
+                    //save
+                    let rss = await woItems[k].save(rs)
+
+                    if (!Array.isArray(rss)) {
+
+                        //check, 不是陣列者無從確認任何一筆, 內文列ORM回傳原文(R-ORM-RESULT-01)
+                        err = new Error(getMsgWrite(k, getShowRaw(rss, diag)))
+                    }
+                    else {
+
+                        //check, 逐筆檢查, 沒有明確回報ok為1者(含少一筆)皆列為失敗
+                        let fails = getItemsFail(rss, rows)
+                        if (size(fails) > 0) {
+                            err = new Error(getMsgWrite(k, getShowFails(fails, diag)))
+                        }
                     }
                 }
-            }
-            catch (e) {
-                err = getErrWrite(k, e, diag)
-            }
-            if (err !== null) {
-                throw err
+                catch (e) {
+                    err = getErrWrite(k, e, diag)
+                }
+                if (err !== null) {
+                    throw err
+                }
+
+                if (bLog) {
+                    diag(`${k}.funTest and save`, { n: getBriefCount(rs) }, () => rs)
+                }
             }
 
-            if (bLog) {
-                diag(`${k}.funTest and save`, { n: getBriefCount(rs) }, () => rs)
-            }
-        }
-
-    })
+        })
+    }
+    catch (err) {
+        diag('genTestData catch', diag.brief(err), () => err)
+        throw err
+    }
 
 }
 
@@ -199,7 +205,7 @@ export default genTestData
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 18:53:36 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 29 2026 08:17:48 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
