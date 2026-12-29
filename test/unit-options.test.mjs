@@ -64,10 +64,10 @@ describe('getSettings之埠與帳密', function() {
         }
     })
 
-    it('OP02 埠不是1至65535之整數者拋failed to read settings file', async function() {
+    it('OP02 埠不是1至65535之整數者拋invalid st.dbPort', async function() {
         await capture(() => {
             for (let v of [0, 65536, -1, 1.5, '0x10', Infinity, '', 'abc', null, true, 70000]) {
-                assert.throws(() => run({ ...base, dbPort: v }), (e) => e instanceof Error && e.message === 'failed to read settings file', String(v))
+                assert.throws(() => run({ ...base, dbPort: v }), (e) => e instanceof Error && e.message === 'invalid st.dbPort', String(v))
             }
         })
     })
@@ -103,6 +103,44 @@ describe('getSettings之埠與帳密', function() {
             let got = []
             assert.throws(() => run({ [k]: 'mongodb://us-7:pw-5521-abc@db.example.com:27017', note: 'x pw-5521-abc y' }, { funLog: (label, safe, detail) => got.push([label, detail]) }))
             assert.deepEqual(got[0], ['st', { [k]: '***', note: 'x *** y' }])
+        }
+    })
+
+    it('OP08 欄位無效者拋該欄位之訊息(invalid st.<欄位名>), 不改為讀取失敗; 只輸出一則st診斷, 訊息不含欄位值', async function() {
+        let must = { dbType: ['', 5], dbUsername: ['', null, 'u\ud800'], dbPassword: ['', 1, '\udc00p'], dbIP: ['', 0], dbPort: [0, 65536, 'x', 1.5], dbName: ['', {}] }
+        for (let [k, vs] of Object.entries(must)) {
+            for (let v of [...vs, undefined]) {
+                let got = []
+                let st = { ...base, [k]: v }
+                if (v === undefined) {
+                    delete st[k]
+                }
+                n++
+                let fn = path.join(fd, `s${n}.json`)
+                fs.writeFileSync(fn, JSON.stringify(st), 'utf8')
+                assert.throws(() => getSettings({ fn, funLog: (...a) => got.push(a) }), (e) => e instanceof Error && e.message === `invalid st.${k}`, `${k} ${JSON.stringify(v)}`)
+                assert.deepEqual(got.map((a) => a[0]), ['st'], k)
+            }
+        }
+    })
+
+    it('OP09 給dbUrl者只另檢查dbName; 解析結果不是物件者報第一個缺少之欄位', function() {
+        assert.throws(() => run({ dbUrl: 'mongodb://h:1' }), { message: 'invalid st.dbName' })
+        assert.equal(run({ dbUrl: 'mongodb://h:1', dbName: 'app', dbPort: 'x' }).db, 'app')
+        for (let c of ['null', '5', '[]', '{}']) {
+            n++
+            let fn = path.join(fd, `s${n}.json`)
+            fs.writeFileSync(fn, c, 'utf8')
+            assert.throws(() => getSettings({ fn, funLog: () => {} }), { message: 'invalid st.dbType' }, c)
+        }
+    })
+
+    it('OP10 dbIP為IPv6位址者加方括號組入網址而可解析, 已帶方括號者不重複加; IPv4與主機名原樣; st之原值不改動', function() {
+        for (let [dbIP, host] of [['::1', '[::1]'], ['[::1]', '[::1]'], ['2001:db8::7', '[2001:db8::7]'], ['::ffff:10.0.0.1', '[::ffff:10.0.0.1]'], ['10.0.0.1', '10.0.0.1'], ['db.example.com', 'db.example.com']]) {
+            let st = run({ ...base, dbIP })
+            assert.equal(st.url, `mongodb://user:pw-9931-xyz@${host}:27017`)
+            assert.equal(new URL(st.url).port, '27017')
+            assert.equal(st.dbIP, dbIP)
         }
     })
 

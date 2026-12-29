@@ -95,14 +95,14 @@ describe('ORM回傳只認成功: save與del(逐筆)', function() {
         }
     })
 
-    it('OR13 save之輸入為空物件而由本套件補欄位與主鍵者, 應有筆數以交給ORM者計: ORM回空陣列或該筆失敗皆列data[0]', async function() {
+    it('OR13 save之輸入為單一物件而由本套件補欄位與主鍵者, 應有筆數以交給ORM者計: ORM回空陣列或該筆失敗皆列data[0]', async function() {
         let { proc, set } = mkSo({}, { tests: { keys: ['id', 'name', 'timeUpdate'] } })
         set({ save: () => [] })
-        assert.equal(await getReject(proc('save', {})), 'failed to save data: data[0]')
+        assert.equal(await getReject(proc('save', { name: undefined })), 'failed to save data: data[0]')
         set({ save: () => [{ ok: 0, err: 'E' }] })
-        assert.equal(await getReject(proc('save', {})), 'failed to save data: data[0]')
+        assert.equal(await getReject(proc('save', { name: undefined })), 'failed to save data: data[0]')
         set({ save: () => [OK1] })
-        assert.equal(typeof (await proc('save', {})).id, 'string')
+        assert.equal(typeof (await proc('save', { name: undefined })).id, 'string')
     })
 
     it('OR14 ORM取空傳入之陣列後回空陣列者, 應有筆數以呼叫前計, 不當成功: save、del、mix之del與diff、genTestData皆是; 成功者回傳之id不受影響', async function() {

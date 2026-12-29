@@ -216,7 +216,35 @@ describe('工具路徑之診斷輸出(R-DIAG-01)', function() {
         assert.strict.equal(err.message, `failed to write test data into table[t1]: ${JSON.stringify([{ k: 0, id: SECRET, err: ERRTXT }])}`)
     })
 
-    it('T08 getSettings之設定檔無效: 預設不傾印設定值(含資料庫帳號與密碼), 只列鍵名; logDetail還原傾印; 拋出之Error不變', async function() {
+    it('T07b genTestData失敗者(寫入失敗、使用端函數拋錯)輸出一則固定標籤之診斷, 不含列之內容與錯誤原文, 不受bLog影響; 錯誤原樣轉出; 成功者沒有此診斷', async function() {
+        //R-DIAG-01: 寫入失敗而未被紀錄者, 呼叫端未記錄reject時無從得知
+        let raw = Object.assign(new Error(ERRTXT), { code: 'ECONNRESET' })
+        let row = async () => [{ id: SECRET }]
+        let cases = [
+            [{ funTest: row }, { save: async () => [{ n: 1, ok: 0, err: ERRTXT }] }, 'funTest', { errType: 'Error' }],
+            [{ funTest: row }, { save: async () => Promise.reject(raw) }, 'funTest', { errType: 'Error', errCode: 'ECONNRESET' }],
+            [{ funTest: async () => Promise.reject(raw) }, {}, 'funTest', { errType: 'Error', errCode: 'ECONNRESET' }],
+            [{ funTestAndSave: async () => Promise.reject(raw) }, {}, 'funTestAndSave', { errType: 'Error', errCode: 'ECONNRESET' }],
+        ]
+        for (let [k, [d, wo, mode, safe]] of cases.entries()) {
+            for (let bLog of [true, false]) {
+                let err = null
+                let cap = await capture(async () => {
+                    err = await getReject(genTestData({ t1: d }, { t1: wo }, { mode, bLog }))
+                })
+                assert.strict.deepEqual(cap.calls, [['genTestData catch', safe]], `${k} ${bLog}`)
+                assert.ok(k >= 2 ? err === raw : err.message.startsWith('failed to write test data into table[t1]: '), String(k))
+                let got = []
+                await getReject(genTestData({ t1: d }, { t1: wo }, { mode, bLog, funLog: (...a) => got.push(a) }))
+                assert.strict.deepEqual(got.map((a) => a.slice(0, 2)), [['genTestData catch', safe]])
+                assert.strict.equal(got[0][2].message, err.message)
+            }
+        }
+        let cap = await capture(() => genTestData({ t1: { funTest: row } }, { t1: { save: async () => [{ n: 1, ok: 1 }] } }, { mode: 'funTest', bLog: false }))
+        assert.strict.deepEqual(cap.calls, [])
+    })
+
+    it('T08 getSettings之設定檔無效: 預設不傾印設定值(含資料庫帳號與密碼), 只列鍵名; logDetail還原傾印; 拋出該欄位之Error', async function() {
         //R-DIAG-01: 原 console.log('st', st) 於缺欄位時印出整份設定(含 dbPassword)
         let fn = path.join(fd, 'settings-bad.json')
         fs.writeFileSync(fn, JSON.stringify({ dbType: 'mongodb', dbUsername: 'admin', dbPassword: PASS, dbIP: 'localhost', dbPort: 27017 }), 'utf8') //缺 dbName
@@ -229,9 +257,9 @@ describe('工具路徑之診斷輸出(R-DIAG-01)', function() {
                 err = e
             }
         })
-        assert.ok(err instanceof Error && err.message === 'failed to read settings file')
+        assert.ok(err instanceof Error && err.message === 'invalid st.dbName')
         assert.ok(!cap.text.includes(PASS) && !cap.text.includes('admin'), cap.text)
-        assert.strict.deepEqual(cap.calls, [['st', { keys: ['dbType', 'dbUsername', 'dbPassword', 'dbIP', 'dbPort'], nOther: 0 }], ['getSettings catch', { errType: 'Error' }]])
+        assert.strict.deepEqual(cap.calls, [['st', { keys: ['dbType', 'dbUsername', 'dbPassword', 'dbIP', 'dbPort'], nOther: 0 }]])
         let capDet = await capture(async () => {
             try {
                 getSettings({ fn, logDetail: true })
@@ -242,10 +270,7 @@ describe('工具路徑之診斷輸出(R-DIAG-01)', function() {
         })
         //logDetail之細節開始遮罩憑證(dspec〈診斷輸出與遮罩〉D2、§4 serv-orm: 秘密以函數形式由讀入之設定導出): 密碼與帳號皆不出現, 其餘鍵值保留
         assert.ok(!capDet.text.includes(PASS) && !capDet.text.includes('admin'), capDet.text)
-        assert.strict.deepEqual(capDet.calls[0], ['st', { dbType: 'mongodb', dbUsername: '***', dbPassword: '***', dbIP: 'localhost', dbPort: 27017 }])
-        assert.strict.equal(capDet.calls[1].length, 2) //bare已刪除: console.log(標籤, 細節拷貝)
-        assert.strict.equal(capDet.calls[1][0], 'getSettings catch')
-        assert.ok(capDet.calls[1][1] instanceof Error)
+        assert.strict.deepEqual(capDet.calls, [['st', { dbType: 'mongodb', dbUsername: '***', dbPassword: '***', dbIP: 'localhost', dbPort: 27017 }]])
     })
 
     it('T08b getSettings之摘要只列已知鍵: 設定檔之未知鍵(部署者自撰, 可能為識別)只計數不列出', async function() {
@@ -257,7 +282,7 @@ describe('工具路徑之診斷輸出(R-DIAG-01)', function() {
                 getSettings({ fn })
             }
             catch (e) {
-                //預期拋 failed to read settings file
+                //預期拋 invalid st.dbUsername
             }
         })
         assert.ok(!cap.text.includes(SECRET), cap.text)

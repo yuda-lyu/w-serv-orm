@@ -9,7 +9,6 @@ import truncate from 'lodash-es/truncate.js'
 import nowms2str from 'wsemi/src/nowms2str.mjs'
 import genIDSeq from 'wsemi/src/genIDSeq.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
-import isearr from 'wsemi/src/isearr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
@@ -893,13 +892,19 @@ function copyRowWithId(v, id) {
 
 function snapRowsDel(rows) {
     //刪除之列之快照(R-SNAP-01), 於任何等候之前取得: 其後呼叫端改動陣列或列之主鍵, 刪除者仍恰為已檢查之列(寫入之列由adjustData深複製, 不經此)
-    //一般物件之列為新物件: 沿用原型, 自有屬性(含Symbol鍵與不可列舉者)以描述子複製而不執行存取器; 其餘(陣列、函數、原始值等)原樣交後端逐筆處置
+    //一般物件之列為新物件: 沿用原型, 自有屬性(含Symbol鍵與不可列舉者)以描述子複製而不執行存取器
+    //其他物件(陣列、Date、Map等)之列而讀得到主鍵(getRowId)者只取主鍵: 其內部資料無從以屬性複製; 陣列仍為陣列, 因後端對其處置與一般物件不同
+    //其餘(讀不到主鍵者、函數、原始值)原樣交後端逐筆處置
     let one = !isArr(rows)
     let rs = map(one ? [rows] : rows, (v) => {
-        if (typeof v !== 'object' || !isobj(v)) {
+        if (typeof v === 'object' && isobj(v)) {
+            return Object.create(Object.getPrototypeOf(v), Object.getOwnPropertyDescriptors(v))
+        }
+        let id = getRowId(v)
+        if (id === undefined) {
             return v
         }
-        return Object.create(Object.getPrototypeOf(v), Object.getOwnPropertyDescriptors(v))
+        return Object.assign(isArr(v) ? [] : {}, { id })
     })
     return one ? rs[0] : rs
 }
@@ -1007,26 +1012,33 @@ function getMsgsMixSameId(input) {
         let ma = new Map()
         each(get(input, ka, []), (v, k) => {
             let key = getMixIdKey(v)
-            if (key !== null) {
-                ma.set(key, [...(ma.get(key) || []), k])
+            if (key === null) {
+                return
+            }
+            if (ma.has(key)) {
+                ma.get(key).push(k)
+            }
+            else {
+                ma.set(key, [k])
             }
         })
 
-        //ia, ib, 同鍵者之位置
-        let ia = []
+        //hits, ib, 同鍵者之主鍵(每鍵一次)與其於後段之位置; 列數多而主鍵重複者, 處理量仍與列數成正比
+        let hits = new Set()
         let ib = []
         each(get(input, kb, []), (v, k) => {
             let key = getMixIdKey(v)
             if (key !== null && ma.has(key)) {
-                ia = [...ia, ...ma.get(key)]
+                hits.add(key)
                 ib.push(k)
             }
         })
 
         //msgs
         if (size(ib) > 0) {
+            let ia = [...hits].map((key) => ma.get(key)).flat().sort((a, b) => a - b) //前段之位置, 由小到大
             let refs = [
-                ...map([...new Set(ia)].sort((a, b) => a - b), (k) => ({ ref: `${ka}[${k}]` })),
+                ...map(ia, (k) => ({ ref: `${ka}[${k}]` })),
                 ...map(ib, (k) => ({ ref: `${kb}[${k}]` })),
             ]
             msgs.push(getMsgFail(`invalid input of mix, same id in ${ka} and ${kb}`, refs))
@@ -1066,6 +1078,13 @@ function setOwnData(o, k, v) {
 }
 
 
+function isNoData(data) {
+    //寫入之數據是否為沒有數據: 只有不在陣列內之單一空物件; 只看自有可列舉之字串鍵(即寫入時所複製者), 與wsemi之iseobj對複本之判定相同
+    //陣列之唯一元素為空物件者不是: 視為一列沒有主鍵之資料, 處置與較長陣列內之同一元素相同(同w-orm系列)
+    return !isArr(data) && Object.keys(data).length === 0
+}
+
+
 function adjustData(ds, woName, userId, data, mode = 'save', keepUserId = false, diag = undefined) { //mode: 'insert', 'save', 'insert+save'; keepUserId只由insert傳true(R-KEEPUSER-01); diag為診斷輸出(R-DIAG-01)
 
     //check
@@ -1076,6 +1095,12 @@ function adjustData(ds, woName, userId, data, mode = 'save', keepUserId = false,
 
     //keys
     let keys = ds[woName].keys
+
+    //check, 沒有數據者(R-ID-01 規則3): 不加稽核欄位、不補主鍵, 以空物件之複本交ORM, 結果與沒有稽核欄位之表相同
+    //須於加稽核欄位之前以原列判斷: 加了之後即非空, 會寫入一列只有稽核欄位之資料
+    if (isNoData(data)) {
+        return {}
+    }
 
     //one
     let one = false
@@ -1156,17 +1181,13 @@ function adjustData(ds, woName, userId, data, mode = 'save', keepUserId = false,
     //有效主鍵為非空字串: 字串型主鍵欄之有限數字已於mapOrm轉為字串(R-ID-02); 給了而無效者(NaN、±Infinity、布林、物件等)已於execMapOrm、mapOrm由getItemsBadId整批拒絕(R-ID-01 規則5, 第568項),
     //故此處剩餘之非字串只有未帶者(undefined、null、''、無id鍵、繼承或不可列舉之id)
     //補值寫在上方之複本, 不改呼叫端原物件
-    //輸入依wsemi之iseobj、isearr判為無效者(單一空物件、只含一個空物件之陣列)不補, 保留ORM視之為無效輸入(規格T5)而不寫入之行為;
-    //多筆批次中之空物件列則補, 因後端照常補值寫入, 不補則回傳undefined而與實際不符
+    //單一空物件已於上方返回; 陣列內之空物件列則補(不論筆數), 因後端照常補值寫入, 不補則回傳undefined而與實際不符
     if (isPkIdString(ds[woName], keys)) {
-        let effective = one ? iseobj(data[0]) : isearr(data)
-        if (effective) {
-            each(data, (v) => {
-                if (!isestr(v.id)) {
-                    v.id = genIDSeq()
-                }
-            })
-        }
+        each(data, (v) => {
+            if (!isestr(v.id)) {
+                v.id = genIDSeq()
+            }
+        })
     }
 
     //復原data型態, 若原本data為物件則取第0個回傳
@@ -1715,9 +1736,9 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
                 msgsFail.push(getMsgFail('failed to delete data', fails))
             }
 
-            //r
+            //r, 刪除之各筆不檢查而可為null、undefined, 故以get讀取: 拋錯會使整次成為failed to process input而失去逐筆失敗之訊息
             rt = map(rows, (v) => {
-                return { id: v.id } //僅回傳id避免大量數據時造成負擔
+                return { id: get(v, 'id') } //僅回傳id避免大量數據時造成負擔
             })
             r = [...r, ...rt]
         }

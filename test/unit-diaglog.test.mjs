@@ -679,7 +679,7 @@ describe('console診斷輸出站點盤點(R-DIAG-01)', function() {
     //表名(k、v.name)取自 woItems 之自有鍵, 即資料表名(任務明列可輸出表名)
     //依檔綁定(外審 terra R3-07): 同一形式在其他檔不得使用,如 getSettings 不得以 k 當摘要
     let SAFE_ARGS = {
-        'genTestData.mjs': ['{ n: getBriefCount(rs) }'],
+        'genTestData.mjs': ['{ n: getBriefCount(rs) }', 'diag.brief(err)'],
         'getDb.mjs': ['(none)', 'diag.brief(err)', '{ n: size(tabs), tables: keys(tabs) }'],
         'getDbBackupAndRecover.mjs': ['(none)', 'getBriefType(woItems)', 'getBriefType(fp)', 'getBriefType(genModels)', 'getBriefType(needCreateStorage)', 'getBriefResult(r)', '{ table: k }', '{ table: v.name }'],
         'getMapOrm.mjs': [
@@ -705,10 +705,10 @@ describe('console診斷輸出站點盤點(R-DIAG-01)', function() {
         'getProc.mjs': ['{ reason: \'timeout\' }', '{ reason: \'result is not true\', ...getBriefType(ret) }'],
         'getSettings.mjs': ['{ keys: ks.filter((v) => KEYS_KNOWN.indexOf(v) >= 0), nOther: ks.filter((v) => KEYS_KNOWN.indexOf(v) < 0).length }', 'diag.brief(err)'],
         'getWoItems.mjs': ['getBriefType(ds)', 'getBriefType(WOrm)', 'getBriefType(url)', 'getBriefType(db)', 'diag.brief(err)'],
-        'WServOrm.mjs': ['{ tables: ts }'],
+        'WServOrm.mjs': ['{ tables: ts }', 'diag.brief(err)'],
     }
     //各檔 diag 呼叫數(新增站點須先歸類並更新): 2026-10-28 共66處(2026-10-29 mig-servorm 遷移後不變; 2026-11-20 第568項 getMapOrm 增2處: insert/save 與 mix 之「主鍵給了而無效」, 共68處; 2026-12-24 增6處: getMapOrm 之表名與mode無效, getProc 之檢查未放行與逾時, WServOrm 之等候表鎖逾時, getWoItems 之逐表關閉失敗, 共74處; 2026-12-25 getDbBackupAndRecover 增2處: recover 之 genModels 與 needCreateStorage 無效, 共76處)
-    let SITE_COUNTS = { 'genTestData.mjs': 2, 'getDb.mjs': 8, 'getDbBackupAndRecover.mjs': 9, 'getMapOrm.mjs': 47, 'getProc.mjs': 2, 'getSettings.mjs': 2, 'getWoItems.mjs': 5, 'WServOrm.mjs': 1 }
+    let SITE_COUNTS = { 'genTestData.mjs': 3, 'getDb.mjs': 8, 'getDbBackupAndRecover.mjs': 9, 'getMapOrm.mjs': 47, 'getProc.mjs': 2, 'getSettings.mjs': 2, 'getWoItems.mjs': 5, 'WServOrm.mjs': 2 }
 
     function splitTop(s) {
         //依最外層逗號切分引數(忽略括號、中括號、大括號、字串與反引號模板內)

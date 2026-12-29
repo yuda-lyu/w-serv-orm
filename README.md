@@ -28,7 +28,7 @@ An operator for orm in server.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WServOrm | ds, WOrm, url, db, [opt], [opt.logDetail], [opt.funLog], [opt.checkTimeoutMs], [opt.lockWaitMs], [opt.debug] | 產生伺服器ORM的支援物件 |
+| WServOrm | ds, WOrm, url, db, [opt], [opt.logDetail], [opt.funLog], [opt.checkTimeoutMs], [opt.lockWaitMs], [opt.ormOpt], [opt.debug] | 產生伺服器ORM的支援物件 |
 | cyrb53 | str, [seed] | cyrb53: 53位元非密碼學雜湊(純JS), 用途為一致性比對, 非安全邊界; 以UTF-16碼元逐一計算, 各引擎結果相同 |
 | checkContract | contract | 驗證寫入契約(不合者拋Error，不靜默) |
 | digestRow | row, contract | 計算單列摘要(版本h1) |
@@ -55,7 +55,7 @@ An operator for orm in server.
 
 | 檔 | 匯入路徑 | 匯出 | 用途 | 穩定性承諾 |
 |---|---|---|---|---|
-| `src/WServOrm.mjs` | `w-serv-orm/src/WServOrm.mjs` | `default` | 主入口：`WServOrm(ds, WOrm, url, db, opt)` 建立伺服器端 ORM 支援物件(`procOrm`、`withTabLocks`、`guardWrite`、擴充函數等) | 建構參數與回傳物件之成員(`woItems`、`procOrm`、`withTabLocks`、`guardWrite`、`addFunCheck`、`addFunPreProcessing`、`addFunPostProcessing`、`closeAll`、`backup`、`recover`)穩定，`opt` 之鍵依 JSDoc；`WOrm` 可傳替身(建構函數，收 `{ url, db, cl }`，回該表之實例)而不碰資料庫(測試用，見下〈測試組真實 procOrm〉) |
+| `src/WServOrm.mjs` | `w-serv-orm/src/WServOrm.mjs` | `default` | 主入口：`WServOrm(ds, WOrm, url, db, opt)` 建立伺服器端 ORM 支援物件(`procOrm`、`withTabLocks`、`guardWrite`、擴充函數等) | 建構參數與回傳物件之成員(`woItems`、`procOrm`、`withTabLocks`、`guardWrite`、`addFunCheck`、`addFunPreProcessing`、`addFunPostProcessing`、`closeAll`、`backup`、`recover`)穩定，`opt` 之鍵依 JSDoc；`WOrm` 可傳替身(建構函數，收 `{ url, db, cl }` 與 `opt.ormOpt` 之各鍵，回該表之實例)而不碰資料庫(測試用，見下〈測試組真實 procOrm〉) |
 | `src/baseline.mjs` | `w-serv-orm/src/baseline.mjs` | `digestRow`、`buildBaseline`、`compareBaseline`、`checkContract`、`isBaselineValid`、`pickWriteRow`、`getRejectKey`、`cyrb53`、`BASELINE_VERSION`、`BASELINE_REJECT` | 純函數(零 import、前後端同構)：多人同時編輯之基準(摘要、比對)與寫入契約檢核，可由瀏覽器端深層匯入；詳見〈Concurrent editing〉 | 摘要演算法版本 `h1` 凍結(同一列同一契約算出同一摘要)；零 import 且語法限 ES2017 以內；匯出名稱與簽名穩定 |
 | `src/safeKeys.mjs` | `w-serv-orm/src/safeKeys.mjs` | `SAFE_KEYS` | 本套件 funLog 所產生之 `safe` 頂層鍵名單，下游 `genDiagFunLog(write, { safeKeys: SAFE_KEYS })` 之單一來源(見〈公開 `SAFE_KEYS`〉) | 凍結之字串陣列、零 import；名單新增鍵不視為破壞，刪除或改名列入 Breaking changes |
 | `src/checkOptRemoved.mjs` | `w-serv-orm/src/checkOptRemoved.mjs` | `default` | 包裝層(如 w-web-*)於建構自身之前，預先檢查 `opt` 是否帶有本套件已移除之設定(`useCheckUser`、`getUserById`、`useExcludeWhenNotAdmin`)；判準與訊息之單一擁有者為本套件(`WServOrm` 建構亦呼叫同一函數) | 同步；上述三鍵之值為 `undefined`、`null`、`false` 者通過(回傳 `undefined`)，其他值拋 `Error`，訊息起首為 `opt.<鍵> has been removed, `(其後之提示句不在承諾內)；多鍵違規時依 `useCheckUser`、`getUserById`、`useExcludeWhenNotAdmin` 之序報第一個；`opt` 須為一般物件且只看其自有屬性，每鍵只讀一次，其他情形(未給、陣列、函數、類別實例、繼承而來之鍵)視為未給而通過，與 `WServOrm` 對 `opt` 之認定相同；只看這三鍵、不改動 `opt`；受檢鍵之增減列入 Breaking changes |
@@ -103,12 +103,13 @@ checkOptRemoved({ useCheckUser: true }) // 拋 Error: opt.useCheckUser has been 
 `insert`、`save`、`mix`(`add`、`del`、`diff`)與 `del` 之輸入列的檢查(皆於任何寫入之前整批 reject，訊息為固定字串，不回顯使用端之值；通過檢查之後，本層不再執行使用端程式——不呼叫 getter、setter 與 Proxy 陷阱，複製只取已驗證之資料)：
 * 列之主鍵 `id` 只認**自有、可列舉之資料屬性**(以屬性描述子讀取，不執行 getter)：通過鍵檢查後，不可列舉、繼承而來或經存取器取得者視為未提供，寫入列由本套件補主鍵(與直接呼叫 ORM 寫入不可列舉之 `id` 時一致)；自有可列舉之存取器(`get id()` 定義於列本身)則先整批 reject(`unsupported accessor property: data[k]`)。字串型主鍵欄之有限數字 `id` 僅在其為自有可列舉資料屬性時轉為字串。
 * **主鍵「給了而無效」者整批 reject，不補新主鍵**(2026-11-20 起，與各 `w-orm-*`「主鍵給了而非字串即拒絕、不得靜默換成新主鍵」一致)：`insert`、`save`、`mix` 之 `add` 與 `diff`，且資料表之主鍵欄為字串型或型別未知者(其餘表型態本層不補值、不檢查，原樣交後端)，列之自有可列舉 `id` 若不是下列三者即 reject `failed to insert data, invalid id: data[1]`(`save` 為 `failed to save data, invalid id: …`，`mix` 之 `add` 為 `failed to insert data, invalid id: …`、`diff` 為 `failed to update data, invalid id: …`，同時有誤者以 `; ` 串接；位置自 0 起，超過 10 筆只列前 10 筆並附總筆數；不回顯值)，ORM 一次都不被呼叫、表內容不變(含同批之有效列與未帶列)：①**未帶**——`undefined`、`null`、`''`、無 `id` 鍵(含繼承、不可列舉者)，由本套件補主鍵；②**非空字串**；③**有限數字**(轉為其字串形式，見上)。其餘一律無效：布林、物件、陣列、`NaN`、`±Infinity`、`BigInt`、`Symbol`、`Date`、函數，及 `new String`、`new Number`、`new Boolean` 等包裝物件(判斷只收原始值，不拆包——原 `new String('a')` 會被複製成 `'a'` 寫入)。其中 `true`、`false`、`{}`、`[]` 等可經 JSON 資料通道送達。`del`、`mix` 之 `del` 不補主鍵亦不檢查此項(無效主鍵由 ORM 逐筆回 `ok: 0`，本層照既有格式 reject `failed to delete data: data[0]`)；`woItems` 直接呼叫後端不經本層。
-* 列本身為 Proxy(含 Vue 響應式物件與已撤銷者)、函數(含 callable Proxy 與宣稱 `Symbol.toStringTag` 之函數)、原型鏈上有 `Symbol.toStringTag` 者、或 `util.types` 可辨識之內建品牌物件(Map、Set、WeakMap、WeakSet、Promise、ArrayBuffer、TypedArray、DataView、包裝物件、RegExp、Error 等，原型被改為 `null` 時無標籤可辨而會被洗成 `{}`)者 reject `failed to insert data, unsupported irregular object or array: data[0]`。`WeakRef`、`FinalizationRegistry`、`Intl.*`、`KeyObject`、`Blob`、`URL` 等宿主物件於原型被改為 `null` 時不辨識，結果與直接呼叫 ORM 一致(得到空物件：多筆批次中補主鍵而成只含主鍵之列，單筆批次則與直接以 `{}` 呼叫 ORM 相同，由後端視為無效而不寫入)。**以 Proxy 包裝之列或陣列(如 Vue 響應式)須先轉為純物件**(如 `{ ...row }`、`[...rows]` 或 `JSON.parse(JSON.stringify(rows))`)。類別實例含自有欄位之物件、`Object.create(proto)`、跨 realm 與 `null` 原型之列照常(僅複製自有可列舉鍵)，這與條件(find)要求純物件不同：條件被洗掉會使查詢或刪除範圍變大，列被洗掉頂多得到多餘或空的列。
+* 列本身為 Proxy(含 Vue 響應式物件與已撤銷者)、函數(含 callable Proxy 與宣稱 `Symbol.toStringTag` 之函數)、原型鏈上有 `Symbol.toStringTag` 者、或 `util.types` 可辨識之內建品牌物件(Map、Set、WeakMap、WeakSet、Promise、ArrayBuffer、TypedArray、DataView、包裝物件、RegExp、Error 等，原型被改為 `null` 時無標籤可辨而會被洗成 `{}`)者 reject `failed to insert data, unsupported irregular object or array: data[0]`。`WeakRef`、`FinalizationRegistry`、`Intl.*`、`KeyObject`、`Blob`、`URL` 等宿主物件於原型被改為 `null` 時不辨識，結果與直接呼叫 ORM 一致(得到空物件：多筆批次中補主鍵而成只含主鍵之列，其餘同下列〈沒有給任何欄位者〉)。**以 Proxy 包裝之列或陣列(如 Vue 響應式)須先轉為純物件**(如 `{ ...row }`、`[...rows]` 或 `JSON.parse(JSON.stringify(rows))`)。類別實例含自有欄位之物件、`Object.create(proto)`、跨 realm 與 `null` 原型之列照常(僅複製自有可列舉鍵)，這與條件(find)要求純物件不同：條件被洗掉會使查詢或刪除範圍變大，列被洗掉頂多得到多餘或空的列。
+* **沒有給任何欄位者**：`insert`、`save` 之輸入為 `{}` 者為沒有資料：不補主鍵、不加稽核欄位、不寫入，resolve `{ id: undefined }`，有無稽核欄位之資料表相同。陣列內之空物件(`insert`、`save` 之 `[{}]`，`mix` 之 `add`、`diff` 之 `[{}]`，不論筆數)為一列沒有主鍵之資料：照常補主鍵與稽核欄位後寫入，並回傳該主鍵。是否為空只看自有、可列舉之字串鍵(值為 `undefined` 之鍵亦算有給)。
 * 批次容器(`insert`、`save`、`del` 之輸入陣列，`mix` 之 `add`、`del`、`diff`)須為乾淨之真密陣列，且各索引須為自有資料屬性：Proxy(含已撤銷者，無法分類為陣列或單一列，不帶位置)、原型鏈有標籤、有空洞(`unsupported sparse array: data[1]`，`data[k]` 為首個空洞)、索引為存取器者 reject；稀疏巨陣列如 `new Array(2**32 - 1)` 於首個空洞即被拒，不逐索引迴圈；列內巢狀陣列有空洞者亦然。偽造 `Symbol.toStringTag` 為 `Array` 之類陣列物件不視為陣列：`insert`、`save` 視為單一列並以 irregular reject，`mix` 之三段回 `need the result object of ltdtDiffByKey`，單獨 `del` 視為單一列交 ORM(`del` 之各筆不檢查，ORM 可依其自身判準處置)。
 * `mix` 之輸入物件本身須為乾淨之一般物件(Proxy、原型鏈有標籤者 reject `invalid input of mix, need the result object of ltdtDiffByKey`)，`add`、`del`、`diff` 只取其自有資料屬性(繼承而來者不取，亦不執行原型上之 getter)。`mix` 之 `del` 列另須其 `id` 若存在為自有、可列舉之資料屬性(不得為存取器、繼承而來、不可列舉，列不得為 Proxy、函數宣稱標籤或帶標籤)，否則 reject `failed to delete data, unsupported irregular object or array: data[0]`，使 `add`/`diff` 與 `del` 之同鍵比對所見之 `id` 即 ORM 刪除所用之 `id`(ORM 對不可列舉或繼承之 `id` 讀法不一)。
 * 稽核欄位(`userId`、`timeCreate`、`userIdUpdate`、`timeUpdate`，schema 的 keys 含者)以 `defineProperty` 寫入列物件而不用賦值，故類別 DTO 原型上之 setter 不被執行；字串主鍵之列其原物件仍被寫入這些欄位(既有行為)。
 * 上述各項只可能由行程內呼叫端構造，JSON 資料通道(解碼為一般物件與密陣列)不可達，通道來源之一般輸入行為不變。列內欄位值為共用子結構(DAG)者，其展開由 `wsemi` 之 `clearXSS` 進行，本套件之走訪為線性。
-* ORM 回傳之結果(規則帳本 R-ORM-RESULT-01)：寫入類函數(`insert`、`save`、`del`、`delAll`，含 `mix` 各步驟、`recover`、測試數據寫入)之回傳**只認明確回報之成功(`ok` 為數字 1)**，沒有明確回報者(`undefined`、`null`、`{}`、`{ ok: true }` 等)一律視為失敗而 reject 或拋錯，因無法確認已寫入。自製或替身 ORM 須依 w-orm 系列規格回傳：`insert`、`delAll` 為 `{ n, ok: 1 }`，`save`、`del` 為與輸入等長之陣列且每筆含 `ok: 1`。`save`、`del` 與 `mix` 之 `del`、`diff` 逐筆判定：任一筆不是 `ok` 為 1(單筆失敗、缺 `ok`、少一筆)時 reject，訊息列該筆於輸入內之位置，如 `failed to save data: data[1]`(自 0 起；超過 10 筆只列前 10 筆並附總筆數)，不列主鍵；單筆失敗不中斷整批，故 reject 時其餘筆數已寫入。回傳不是陣列者(含 `{ n, ok: 1 }`)無從逐筆確認，以固定字串 reject(`failed to save data`、`failed to delete data`、`mix` 之 `diff` 為 `failed to update data`)，`mix` 之 `del`、`diff` 遇此為整批性錯誤，立即 reject，後續步驟不執行；`mix` 任一步驟整批失敗(含 ORM 函數 reject、同步拋錯、回傳不是 Promise)時，訊息併入先前步驟已累積之逐筆失敗，依步驟之序以 `; ` 相接，如 `failed to delete data: data[1]; failed to update data`。`save` 只收到空物件(`[{}]`)且該表無稽核欄位可補者，ORM 不寫入而回空陣列，亦以 `failed to save data: data[0]` reject。`delAll` 不是 `ok` 為 1 者以固定字串 reject `failed to delete data`。讀取類 `select` 之回傳為數據列(列內欄位可能名為 `ok`)，失敗只以 reject 表達，不檢查 `ok`。`insert`(含 `mix` 之 `add`)與 `delAll` 之回傳須為聚合物件且 `ok` 為 1，或(他種後端)非空陣列而每一筆 `ok` 皆為 1；否則 `insert` 以固定字串 reject `failed to insert data`(ORM 回傳原文預設不輸出，見 Diagnostic output)，已寫入之筆無從回復。`mix` 之 `add` 遇此為整批性錯誤，立即 reject，`del`、`diff` 步驟不執行。`ok` 為 1 而 `n` 為 0(略過既有主鍵、條件無命中)為正常結果。備份還原 `recover`(`getDb.recover` 與 `WServOrm` 實例上之 `recover`)逐表以 `insert` 還原，同此判準。
+* ORM 回傳之結果(規則帳本 R-ORM-RESULT-01)：寫入類函數(`insert`、`save`、`del`、`delAll`，含 `mix` 各步驟、`recover`、測試數據寫入)之回傳**只認明確回報之成功(`ok` 為數字 1)**，沒有明確回報者(`undefined`、`null`、`{}`、`{ ok: true }` 等)一律視為失敗而 reject 或拋錯，因無法確認已寫入。自製或替身 ORM 須依 w-orm 系列規格回傳：`insert`、`delAll` 為 `{ n, ok: 1 }`，`save`、`del` 為與輸入等長之陣列且每筆含 `ok: 1`。`save`、`del` 與 `mix` 之 `del`、`diff` 逐筆判定：任一筆不是 `ok` 為 1(單筆失敗、缺 `ok`、少一筆)時 reject，訊息列該筆於輸入內之位置，如 `failed to save data: data[1]`(自 0 起；超過 10 筆只列前 10 筆並附總筆數)，不列主鍵；單筆失敗不中斷整批，故 reject 時其餘筆數已寫入。回傳不是陣列者(含 `{ n, ok: 1 }`)無從逐筆確認，以固定字串 reject(`failed to save data`、`failed to delete data`、`mix` 之 `diff` 為 `failed to update data`)，`mix` 之 `del`、`diff` 遇此為整批性錯誤，立即 reject，後續步驟不執行；`mix` 任一步驟整批失敗(含 ORM 函數 reject、同步拋錯、回傳不是 Promise)時，訊息併入先前步驟已累積之逐筆失敗，依步驟之序以 `; ` 相接，如 `failed to delete data: data[1]; failed to update data`。`save` 之輸入為 `[{}]` 而 ORM 不寫入並回空陣列者，應有 1 筆而少 1 筆，亦以 `failed to save data: data[0]` reject。`delAll` 不是 `ok` 為 1 者以固定字串 reject `failed to delete data`。讀取類 `select` 之回傳為數據列(列內欄位可能名為 `ok`)，失敗只以 reject 表達，不檢查 `ok`。`insert`(含 `mix` 之 `add`)與 `delAll` 之回傳須為聚合物件且 `ok` 為 1，或(他種後端)非空陣列而每一筆 `ok` 皆為 1；否則 `insert` 以固定字串 reject `failed to insert data`(ORM 回傳原文預設不輸出，見 Diagnostic output)，已寫入之筆無從回復。`mix` 之 `add` 遇此為整批性錯誤，立即 reject，`del`、`diff` 步驟不執行。`ok` 為 1 而 `n` 為 0(略過既有主鍵、條件無命中)為正常結果。備份還原 `recover`(`getDb.recover` 與 `WServOrm` 實例上之 `recover`)逐表以 `insert` 還原，同此判準。
 * 還原(`recover`)寫入中途失敗者，一律於該表停止並以 `Error` reject，訊息列出失敗之表、原因，及先前已寫入之表(`; tables already written: a, b`；沒有者不列，空表不算)：
   * `insert` 沒有明確回報成功者：`failed to recover data into table[表名]: ` 接 ORM 回傳原文(逐筆陣列則列失敗筆 `{k,id,err}`，至多前 10 筆並附總筆數)。
   * `insert` 拋錯或 reject 者：同一起首，接該錯誤之訊息。
@@ -116,8 +117,22 @@ checkOptRemoved({ useCheckUser: true }) // 拋 Error: opt.useCheckUser has been 
   * 後兩者之原錯誤(連線憑證已遮罩)在 `err.cause`，其類別與 `code` 由此取得。
   * 之後之表不寫入，先前之表與該表已被 ORM 寫入之筆無從回復(取捨：不繼續寫入其餘表以免擴大不一致，營運者依訊息清空已寫入之表後重跑)。模型產生器失敗者尚未寫入任何表，轉出其原錯誤。
 
+## ORM options (ormOpt)
+`WServOrm` 為每張資料表建立一個 ORM 實例，交給它 `url`、`db` 與資料表名 `cl`。後端之其他選項(如連線與查詢之逾時)以 `opt.ormOpt` 給予，可用之鍵依所用之 `w-orm-*`：
+
+```js
+//w-orm-postgresql 與 w-orm-mongodb 之逾時選項
+let so = WServOrm(ds, WOrm, url, db, { ormOpt: { connectTimeoutMs: 10000, queryTimeoutMs: 60000 } })
+```
+* 須為一般物件，預設 `{}`。給了(不是 `undefined`、`null`)而不是一般物件，或讀取時拋錯者，於建立任何 ORM 之前拋 `Error` `invalid opt.ormOpt: must be a plain object`，不取預設：否則使用端會以為逾時已生效。
+* 於建構時取一次淺層快照，各資料表各收一個新物件；其值為物件者(如後端之 TLS 設定)為同一參考。
+* 其內之 `url`、`db`、`cl` 不採用，一律為 `WServOrm` 之引數與資料表名。各鍵之檢查由後端進行，後端於建構時拋錯者，`WServOrm` 照常拋出。
+* 本套件以 `id` 為主鍵；後端之主鍵欄預設不是 `id` 者(如 `w-orm-postgresql`)，給 `{ pk: 'id' }`。
+* 連線帳密須寫於 `url`：只有 `url` 登錄為診斷輸出與對外錯誤值須遮罩之秘密。
+* `getDb` 與 `genTestData` 收已建立之 `woItems`，不另建立 ORM，故沿用建立該 `WServOrm` 實例時所給之 `ormOpt`。
+
 ## Diagnostic output (console, logDetail, funLog)
-寫入失敗、輸入被拒等情形，本套件會輸出一行診斷(原為 `console.log(標籤, 失敗列 {k, id, err} 或 ORM 錯誤原文)`)。行程標準輸出常被 pm2、容器 log 收集，而主鍵可能是使用者識別(email 等)，故**預設不輸出主鍵、資料值與錯誤原文**，改為只輸出標籤(含表名與操作)與不含個資的摘要。`procOrm` 的 resolve 與 reject 內容與時機不因診斷選項改變；唯一刻意的差異：診斷輸出自身拋錯(如 console 格式化使用端物件時拋錯)時，舊版部分站點會使 `procOrm` 轉為 `failed to process input`，現一律吞下、結果不受影響。規則見規則帳本 R-DIAG-01。
+寫入失敗、輸入被拒等情形，本套件會輸出一行診斷(原為 `console.log(標籤, 失敗列 {k, id, err} 或 ORM 錯誤原文)`)。行程標準輸出常被 pm2、容器 log 收集，而主鍵可能是使用者識別(email 等)，故**預設不輸出主鍵、資料值與錯誤原文**，改為只輸出標籤(含表名與操作)與不含個資的摘要。`genTestData` 與實例之 `backup`、`recover` 失敗時同樣輸出一行。`procOrm` 的 resolve 與 reject 內容與時機不因診斷選項改變；唯一刻意的差異：診斷輸出自身拋錯(如 console 格式化使用端物件時拋錯)時，舊版部分站點會使 `procOrm` 轉為 `failed to process input`，現一律吞下、結果不受影響。規則見規則帳本 R-DIAG-01。
 
 **出口、遮罩、細節拷貝與錯誤摘要一律由 wsemi 之共用模組處理**(`wsemi/src/getDiag.mjs` 等，跨套件規格〈診斷輸出與遮罩〉，wsemi 規則帳本 R-DIAG-01；`logDetail`、`funLog`、`safe` 之正規化、細節之遮罩與拷貝之完整規則以 wsemi 各函數之 JSDoc 為準)，本套件只宣告其秘密來源(連線位址 `url`；`getSettings` 為讀入之設定檔帳密)、錯誤代碼集合、`safe` 會用到之鍵與各呼叫點(`src/getDiagBrief.mjs`)。對外之錯誤值(reject、throw)凡含外來值(ORM、檔案系統、擴充函數等使用端回呼拋出或 reject 之值)者，亦經 wsemi 移除本實例之連線憑證(見下〈對外錯誤值〉)。
 
@@ -129,10 +144,10 @@ WServOrm(ds, WOrm, url, db, opt) // opt.logDetail、opt.funLog、opt.debug 皆�
 |---|---|---|---|
 | (都不給) | — | — | `console.log(標籤, 摘要)`，摘要不含主鍵、資料值與錯誤原文(下表) |
 | `opt.logDetail` | 布林 | `false` | `true` 時 console 輸出 `console.log(標籤, 細節)`，細節含主鍵 `id` 與錯誤原文，惟**連線憑證已遮罩**(`***`)，供除錯 |
-| `opt.funLog` | 函數 `(label, safe, detail)` | 無 | 給予時診斷輸出只交給它，**本套件不寫 console**(含進度訊息、無效參數與設定檔錯誤；`logDetail` 亦不再作用)；`label` 為標籤，`safe` 為上述摘要(無則 `undefined`)，`detail` 為細節(含主鍵與錯誤原文，連線憑證已遮罩；無則不傳)，供使用端轉送至自己的 log。**細節一律為 wsemi 之 `maskDiagCopy` 所產生之遮罩拷貝**(有界之樹、不執行使用端程式、不交出原參照、不沿用使用端原型；憑證鍵名之值整體 `***`；形態與上限見 wsemi `maskDiagCopy` 之 JSDoc)，使用端原地改動不影響結果；被拒條件(find)的細節為本層建立之有上限純資料快照，再經同一拷貝。`funLog` 帶 `noDetail === true` 屬性者(wsemi `genDiagFunLog` 所產生者即是)只收 `(label, safe)`，本套件不取細節；`funLog` 同步拋錯、或回傳 rejected promise 皆被吞下(原生 Promise 標記已處理，一般 thenable 之 `then` 不被呼叫)，不影響結果 |
-| `opt.debug` | 布林 | `false` | `true` 時，選項給了而無效(型別或範圍不符)者各提示一次(內容為選項名、應有之型別與採用之預設，不含所給之值；有 `funLog` 者交給它，否則寫 `console.warn`；同一選項於同一行程只提示一次) |
+| `opt.funLog` | 函數 `(label, safe, detail)` | 無 | 給予時診斷輸出只交給它，**本套件不寫 console**(含進度訊息、無效參數與設定檔錯誤；`logDetail` 亦不再作用)；`label` 為標籤，`safe` 為上述摘要(無則 `undefined`)，`detail` 為細節(含主鍵與錯誤原文，連線憑證已遮罩；無則不傳)，供使用端轉送至自己的 log。**細節一律為 wsemi 之 `maskDiagCopy` 所產生之遮罩拷貝**(有界之樹、不執行使用端程式、不交出原參照、不沿用使用端原型；憑證鍵名之值整體 `***`；形態與上限見 wsemi `maskDiagCopy` 之 JSDoc)，使用端原地改動不影響結果；被拒條件(find)的細節為本層建立之有上限純資料快照，再經同一拷貝。`funLog` 帶 `noDetail === true` 屬性者(wsemi `genDiagFunLog` 所產生者即是)只收 `(label, safe)`，本套件不取細節；`funLog` 同步拋錯、或回傳 rejected promise 皆被吞下(原生 Promise 標記已處理，一般 thenable 之 `then` 不被呼叫)，不影響結果。`opt.debug` 之提示亦交給它，引數不同，見下列 |
+| `opt.debug` | 布林 | `false` | `true` 時，選項給了而無效(型別或範圍不符)者各提示一次(內容為選項名、應有之型別與採用之預設，不含所給之值)。沒有 `funLog` 者寫 `console.warn(提示文字)`；有 `funLog` 者以 `funLog(提示文字, { fn, reason, key })` 呼叫：第 1 引數為整句文字(如 `[w-serv-orm WServOrm] invalid opt.logDetail: must be a boolean, using default false`)而不是標籤，第 2 引數之 `fn` 為函數名、`reason` 為 `'invalid'` 或 `'unreadable'`、`key` 為選項名，沒有第 3 引數。此提示由 wsemi 之 `getOptReader` 輸出，不是上述診斷，不經 `SAFE_KEYS`；**同一行程內同一選項只提示一次**，不分實例 |
 
-* 型別錯誤(`logDetail` 非布林、`funLog` 非函數等；`undefined` 與 `null` 視為未給)：**一律取預設，不拋錯**，`WServOrm`、`getDb`、`genTestData`、`getSettings` 皆同；要得知哪一個選項未被採用，設 `opt.debug: true`。例外為 `getDb.recover` 之 `opt.bRela`(是否建表)與 `opt.fdModels`(寫入目標，須為有內容之字串)，給了而無效者 reject；`WServOrm` 實例上之 `recover` 之參數 `genModels`、`needCreateStorage` 同此，給了而型別不對者 reject。`opt` 須為一般物件，不是者(陣列、類別實例、以原型繼承之選項等)整個視為未給且沒有提示；例外為 `getDb.recover`(`opt` 決定是否建表與寫入範圍)，給了而不是一般物件者 reject `invalid opt: must be a plain object`。選項只讀取一次(固定快照)，各實例各自持有，互不干擾。
+* 型別錯誤(`logDetail` 非布林、`funLog` 非函數等；`undefined` 與 `null` 視為未給)：**一律取預設，不拋錯**，`WServOrm`、`getDb`、`genTestData`、`getSettings` 皆同；要得知哪一個選項未被採用，設 `opt.debug: true`。例外為 `WServOrm` 之 `opt.ormOpt`(見〈ORM options〉)，給了而不是一般物件者拋錯；`getDb.recover` 之 `opt.bRela`(是否建表)與 `opt.fdModels`(寫入目標，須為有內容之字串)，給了而無效者 reject；`WServOrm` 實例上之 `recover` 之參數 `genModels`、`needCreateStorage` 同此，給了而型別不對者 reject。`opt` 須為一般物件，不是者(陣列、類別實例、以原型繼承之選項等)整個視為未給且沒有提示；例外為 `getDb.recover`(`opt` 決定是否建表與寫入範圍)，給了而不是一般物件者 reject `invalid opt: must be a plain object`。選項只讀取一次(固定快照)，各實例各自持有，互不干擾。
 * **`src/` 內所有診斷輸出都經 wsemi 之 `getDiag` 出口**(`src/` 內沒有任何直接的 `console` 呼叫，測試 S01 鎖定)，包含無效參數、進度、完成訊息與錯誤，一律寫 `console.log`(stdout)。摘要 `safe` 只保留本套件宣告之鍵(`n ks skipped ok type reason msgs table tables keys nOther`，恆含 `errType`、`errCode`)，值依 wsemi 之 safe 正規化(字串至多 200 字元、陣列至多 20 項等)。摘要的形狀(標籤沿用舊版，如 `users.save fail`)：
 
 | 情形 | 摘要 `safe` |
@@ -145,11 +160,12 @@ WServOrm(ds, WOrm, url, db, opt) // opt.logDetail、opt.funLog、opt.debug 皆�
 | 檢查函數未放行(`addFunCheck denied`)、逾時(`addFunCheck timeout`) | `{ reason: 'result is not true', type: 回傳值之型別名稱 }`、`{ reason: 'timeout' }`，標籤與摘要皆不含表名與回傳值 |
 | 等候表鎖逾時(`lock wait timeout`) | `{ tables: 本次要取之表名 }` |
 | 關閉連線失敗(`<表>.close catch`，每個失敗之表各一則；`closeAll`，與建構中途失敗時於背景關閉先前已建立者皆同) | 同 `catch` 之 `{ errType, errCode? }` |
+| 測試資料產製失敗(`genTestData catch`，不受 `bLog` 影響)；`WServOrm` 實例上之備份、還原失敗(`backup catch`、`recover catch`) | 同 `catch` 之 `{ errType, errCode? }`。實例上之備份、還原每次失敗恰一則：已有專屬標籤者(如 `<表>.insert fail`、`fp`、`invalid genModels`)不另輸出 |
 | 本就只含固定句型與位置者(`data has unsupported key`、`same id across steps`) | `{ msgs: [訊息] }`(訊息不含主鍵) |
 | 只有標籤者(`invalid batch container`、`row not found`、`backup finish`) | 無(`console.log(標籤)`) |
 | 備份還原進度(`backup...`、`recover...`，表名取自 `woItems` 的自有鍵) | `{ table: 表名 }` |
 
-* 工具路徑同樣處理，選項寫在各函數既有的 `opt`，**型別錯誤者忽略並用預設**(與同處的 `bLog` 一致)：`getDb.backup(woItems, opt)`、`getDb.recover(woItems, fp, opt)` 失敗時預設只輸出 `{ errType }`(`logDetail` 為 `true` 時為 `console.log('backup catch'或'recover catch', 細節)`)；`getDb.recover` 的 `bRela` 路徑傾印 schema 預設只列表名 `{ n, tables }`；`WServOrm(...)` 實例上的 `backup(woItems)`、`recover(fp, woItems, genModels, needCreateStorage)` 參數不變(各實例的函數身分不同)，診斷輸出依該實例的 `opt`；`genTestData(ds, woItems, opt)` 於 `bLog` 為真(預設)時預設只輸出 `{ n: 筆數 }`(非真陣列為 `null`)而不列資料列；`getSettings(opt)` 設定檔無效時預設只輸出已知設定鍵名與未知鍵的個數 `{ keys, nOther }`，不傾印設定值，`logDetail`/`funLog` 之細節中之資料庫帳號、密碼與連線網址遮罩(秘密由讀入之設定導出)，讀取或解析錯誤(可含檔案路徑)預設只列錯誤類別。工具路徑(`getDb`、`genTestData`)無連線網址可宣告，其細節與對外錯誤值只依 wsemi 之網址帳密、憑證鍵值對與 Bearer 樣式遮罩；實例上之 `backup`、`recover` 依該實例之 `url`。
+* 工具路徑同樣處理，選項寫在各函數既有的 `opt`，**型別錯誤者忽略並用預設**(與同處的 `bLog` 一致)：`getDb.backup(woItems, opt)`、`getDb.recover(woItems, fp, opt)` 失敗時預設只輸出 `{ errType }`(`logDetail` 為 `true` 時為 `console.log('backup catch'或'recover catch', 細節)`)；`getDb.recover` 的 `bRela` 路徑傾印 schema 預設只列表名 `{ n, tables }`；`WServOrm(...)` 實例上的 `backup(woItems)`、`recover(fp, woItems, genModels, needCreateStorage)` 參數不變(各實例的函數身分不同)，診斷輸出依該實例的 `opt`；`genTestData(ds, woItems, opt)` 於 `bLog` 為真(預設)時預設只輸出 `{ n: 筆數 }`(非真陣列為 `null`)而不列資料列；`getSettings(opt)` 欄位無效時(拋 `invalid st.<欄位名>`)預設只輸出已知設定鍵名與未知鍵的個數 `{ keys, nOther }`，不傾印設定值，`logDetail`/`funLog` 之細節中之資料庫帳號、密碼與連線網址遮罩(秘密由讀入之設定導出)，讀取或解析錯誤(拋 `failed to read settings file`；原文可含檔案路徑)預設只列錯誤類別。工具路徑(`getDb`、`genTestData`)無連線網址可宣告，其細節與對外錯誤值只依 wsemi 之網址帳密、憑證鍵值對與 Bearer 樣式遮罩；實例上之 `backup`、`recover` 依該實例之 `url`。
 * 使用端建議：**w-web-* 等會把行程標準輸出交給 pm2 或容器收集的服務，建議以 `opt.funLog` 接管**，伺服端以 wsemi `genDiagFunLog(write)` 之 `funLog` 傳入即只寫安全摘要(`{ event: 'orm-diag', label, safe }`，不取細節)；不需要細節者不傳任何選項即可，預設已不含個資。`procOrm` 之 reject 訊息只含位置與固定文字，不含主鍵、表名、模式與資料值；逐筆失敗者以訊息之位置 `data[k]` 對回送出之列，主鍵與錯誤原文由 `funLog` 之細節取得。
 
 ### 公開 `SAFE_KEYS`(本套件 funLog 所產生之安全摘要的鍵名單)
@@ -165,7 +181,7 @@ let so = WServOrm(ds, WOrm, url, db, { funLog })
 ```
 
 * `SAFE_KEYS` 為凍結的字串陣列（目前為 `n ks skipped ok type reason msgs table tables keys nOther`），模組零 import（`w-serv-orm/src/safeKeys.mjs`，與 `baseline.mjs` 同為深層匯入之公開子模組）；名單內容以測試（`test/unit-diagsafe.test.mjs`）對本套件各站點**實際產出**之鍵雙向比對，新增 `safe` 鍵須同步登錄於此，否則該測試判紅。
-* 名單外的鍵（含憑證鍵名與巢狀物件之鍵）於產生端與轉寫端皆被丟棄，不會進入伺服器日誌。
+* 名單外的鍵（含憑證鍵名與巢狀物件之鍵）於產生端與轉寫端皆被丟棄，不會進入伺服器日誌。`opt.debug` 之提示經 `genDiagFunLog` 轉寫者，`label` 為提示文字，`safe` 只留名單內之 `reason`。
 
 ### 對外錯誤值(reject、throw)不含連線憑證
 
@@ -253,7 +269,7 @@ await withTabLocks(['users'], async () => {
 ```
 * `withTabLocks`：每個實例一個鎖管理器(`wsemi` 之 `pmKeyMutex`)，每表一鍵；`tableNames` 為本實例資料表名之非空陣列(拼錯之表名拋 `Error`)，去重後依表名碼元序取鎖(多表呼叫之順序固定，不死結)；回傳 `fn` 之結果，`fn` 拋錯亦釋放。**等候上限**為 `opt.lockWaitMs`(建構 `WServOrm` 時給，毫秒整數 1 至 2147483647，預設 600000，自呼叫起算，多表共用同一上限)：逾時者 reject 一個 `Error`，`message` 與 `key` 皆為 `'lockWaitTimeout'`、`code` 為 `'TIMEOUT'`，其 `fn` 永不執行(沒有任何寫入，可重試)，已取得之其他表鎖隨之釋放。上限只及等候：`fn`、`read`、`write` 之執行不設時限且無法中斷，其內之外部呼叫須自帶時限；持有者不落定期間不會被強制釋放，同表之後到者皆會得到 `lockWaitTimeout`。鎖內工作本來就較久者設較大之值。**不可重入**：`fn` 內不得再對同表呼叫 `withTabLocks` 或 `guardWrite`(排隊等自己，至上限到時才失敗)；**巢狀取不同表亦有死結風險**(每次呼叫內雖依碼元序取鎖，跨層次序不受控：一個呼叫先持 `b` 再等 `a`、另一個先持 `a` 再等 `b` 即互等，至其中一方之上限到時才失敗，其外層已寫入者不回復)，故須**一次宣告全部要用之表**(如 `['users', 'tokens']`)，不得於 `fn` 內再取其他表之鎖；若必須巢狀，所有呼叫路徑須依同一全域遞增次序。與逐列實體之業務鎖並用時先取表鎖、後取實體鎖。
 * `guardWrite({ tables, read, baseline, contract, write })`：取鎖 → `read()`(須 resolve 陣列) → `compareBaseline` → 不符即 reject → `write(rows)`；比對與寫入在同一表鎖內，其間插不進其他寫入。輸入須為純物件且**只收上述五鍵**，於取鎖與 `read` 之前檢查：其他鍵(如拼錯為 `baseLine`)reject `invalid input of guardWrite, unsupported key`，存取器(getter、setter)reject `invalid input of guardWrite, accessor property is not supported`；**給了 `contract` 者須同時寫明 `baseline` 鍵**(只認自有鍵)，否則 reject `invalid input of guardWrite, contract needs baseline (undefined to skip the comparison)`，使漏寫基準者不致略過比對而覆蓋他人之修改。`baseline` 為 `undefined`(寫明不帶基準)才跳過比對(仍取鎖與讀取)，本套件無法分辨有意不帶與值算成 `undefined`，基準必經之流程須於呼叫前自行確認；`null` 與其他值皆比對，格式不合即 `baselineFormat`。不符時 reject 一個 `Error`：`message` 與 `key` 皆為固定英文拒收鍵(`baselineMismatch`、`rowNotFound`、`baselineFormat`)，另附 `added`、`removed`、`changed`、`reordered`，`write` 不被呼叫。`write` 自身之 reject(如 `procOrm` 之字串)原樣轉出，使用端以 `getRejectKey(err)` 取拒收鍵(含等候表鎖逾時之 `lockWaitTimeout`)。`rowsNow`(`read` 之回傳)之主鍵缺漏或重複為庫內資料異常，reject 之 `Error` 其 `key` 為 `'rowsInvalid'`，非 `baselineFormat`。`contract.table` 若有須在 `tables` 內。
-* **輸入之取得時點**：`procOrm` 之 `opt`、`withTabLocks` 之 `tableNames`，與 `guardWrite` 之 `tables`、`baseline`、`contract`，於呼叫當下取得快照；`procOrm` 之寫入列、`mix` 各段之列與帶 `mustExist` 之 `del` 之列，於檢查函數與前處理完成之後、任何 ORM 操作之前取得快照。取得之後呼叫端改動所傳之物件者，不影響該次之檢查、寫入與刪除。
+* **輸入之取得時點**：`procOrm` 之 `opt`、`withTabLocks` 之 `tableNames`，與 `guardWrite` 之 `tables`、`baseline`、`contract`，於呼叫當下取得快照；`procOrm` 之寫入列、`mix` 各段之列與帶 `mustExist` 之 `del` 之列，於檢查函數與前處理完成之後、任何 ORM 操作之前取得快照。`del` 之列凡讀得到主鍵者皆取快照：一般物件複製全部自有屬性，其他物件(`Date`、`Error`、陣列等)只取主鍵；讀不到主鍵者，與函數、原始值，原樣交 ORM 逐筆處置。`contract` 先取快照再檢查，無效者於取鎖之前 reject。取得之後呼叫端改動所傳之物件者，不影響該次之檢查、寫入與刪除。
 
 ### `procOrm(userId, woName, mode, input, opt)` 之 `opt.mustExist`(只改不增、刪除回報未命中)
 `opt` 為選用之第 5 參數，既有四參數呼叫之行為不變。目前有兩個布林鍵：`mustExist`(只適用 `save` 與 `del`，本節)與 `keepUserId`(只適用 `insert`，見下一節)；用於不適用之 mode、未知鍵、非布林者於任何讀寫之前(含早於擴充函數)以固定字串 reject，如 `invalid opt of procOrm, mustExist supports only save and del`。以下為 `{ mustExist: true }`：
@@ -285,7 +301,7 @@ await procOrm('admin-1', 'tokens', 'insert', [{ id: 't1', userId: 'owner-1', nam
 * **同表只由同一 ORM 實例寫入、`read` 不經快取、單一行程**(部署前提)。
 
 ## Extension functions
-`addFunCheck(f)`、`addFunPreProcessing(f)`、`addFunPostProcessing(f)` 註冊之擴充函數屬於各實例(重建實例後須重新註冊)，可為同步或非同步。**註冊函數返回時即生效**：之後開始之 `procOrm` 呼叫皆套用，已在執行中之呼叫不套用。執行次序為檢查、前處理、ORM 操作、後處理，同類者依註冊次序逐一執行。
+`addFunCheck(f)`、`addFunPreProcessing(f)`、`addFunPostProcessing(f)` 註冊之擴充函數屬於各實例(重建實例後須重新註冊)，可為同步或非同步。**註冊函數返回時即生效**：之後開始之 `procOrm` 呼叫皆套用，已在執行中之呼叫不套用(三種函數於呼叫開始時一次取定，故於檢查函數、前處理內或等候 ORM 期間註冊者，只及於其後開始之呼叫)。執行次序為檢查、前處理、ORM 操作、後處理，同類者依註冊次序逐一執行。
 
 ```js
 let so = WServOrm(ds, WOrm, url, db, { checkTimeoutMs: 5000 })
@@ -396,6 +412,40 @@ await closeAll()
 ```
 
 ## Breaking changes
+
+* **2026-12-29(沒有給任何欄位之列、執行中註冊之擴充函數、失敗之診斷；晚於 1.1.98)**。原因：下列行為與本文件所寫不符。
+  * **沒有給任何欄位之新增與更新**(`insert`、`save` 之 `{}` 與 `[{}]`，`mix` 之 `add`、`diff` 之 `[{}]`)：
+    * Before：資料表之 `keys` 含稽核欄位者，`{}` 亦加上稽核欄位與主鍵而寫入一列；沒有稽核欄位者，`[{}]` 由 ORM 自補主鍵寫入一列(如 `w-orm-lowdb`)，而回傳之 `id` 為 `undefined`。
+    * Now：有無稽核欄位之資料表相同。`{}` 為沒有資料，不寫入，resolve `{ id: undefined }`；`[{}]` 為一列沒有主鍵之資料，補主鍵與稽核欄位後寫入，並回傳該主鍵。
+    * What to do：以 `{}` 建立只有稽核欄位之列者改給 `[{}]`，或自帶主鍵，或給 `{ id: undefined }`。
+  * **執行中註冊之擴充函數**(`addFunPreProcessing`、`addFunPostProcessing`)：
+    * Before：於檢查函數、前處理內或等候 ORM 期間註冊者，套用於同一次呼叫之後續階段。
+    * Now：只套用於註冊之後開始之 `procOrm` 呼叫。
+    * What to do：於呼叫之前註冊；依該次呼叫而異之處理，寫在已註冊之函數內。
+  * **`mix` 之 `del` 含 `null` 或 `undefined`**：
+    * Before：reject `failed to process input`，`diff` 不執行。
+    * Now：同其他無效之列，`diff` 照常執行，其後以位置 reject，如 `failed to delete data: data[0]`。
+    * What to do：比對舊文字者改用新文字。
+  * **帶主鍵而不是一般物件之刪除列**(`Date`、`Error`、陣列等，用於 `mix` 之 `del` 與帶 `mustExist` 之 `del`)：
+    * Before：原物件交 ORM，等候期間改動其 `id` 者刪除改動後之主鍵。
+    * Now：交 ORM 者為只含主鍵之新物件(陣列則為只帶主鍵之空陣列)，依取得時點之主鍵刪除。
+    * What to do：不必修改；自製 ORM 之 `del` 讀取主鍵以外之欄位者，改傳一般物件。
+  * **`guardWrite` 之 `contract`**：
+    * Before：檢查與比對各讀取一次；以存取器提供之欄位每次讀取之值不同者，比對所用不是檢查過之契約。
+    * Now：各鍵只讀取一次。
+    * What to do：不必修改。
+  * **失敗之診斷輸出**：
+    * Before：`genTestData` 失敗，與 `WServOrm` 實例上之 `backup`、`recover` 因 ORM 拋錯或備份內容無效而失敗者，沒有診斷輸出。
+    * Now：各輸出一行 `genTestData catch`、`backup catch`、`recover catch`；所拋之錯誤不變。
+    * What to do：以診斷則數判斷者須計入新增之標籤。
+  * **`getSettings`**(內部檔)：
+    * Before：設定檔之欄位無效者，一律拋 `failed to read settings file`；`dbIP` 為 IPv6 位址者組出無法解析之網址。
+    * Now：欄位無效者拋 `invalid st.<欄位名>`(如 `invalid st.dbPort`)，只有讀檔與解析失敗才拋 `failed to read settings file`；帳號或密碼含無法編碼之字元(孤立代理字元)者為該欄位無效。IPv6 位址(如 `::1`)加方括號組入網址，已帶方括號者不重複加。
+    * What to do：比對舊文字者改用新文字。
+  * **`opt.ormOpt`**(新增，見〈ORM options〉)：
+    * Before：不採用。
+    * Now：交給各資料表之 ORM 建構；給了而不是一般物件者拋錯。
+    * What to do：不必修改。
 
 * **2026-12-28(檢查過之輸入即執行所用之輸入；晚於 1.1.97)**。原因：原於檢查之後仍讀取呼叫端之物件，呼叫端於等候期間改動者，實際執行之內容與檢查過之內容不同。
   * **輸入之取得時點**(`procOrm` 之 `opt`、`mix` 之 `del` 與 `diff`、帶 `mustExist` 之 `del`、`withTabLocks` 之 `tableNames`、`guardWrite` 之 `tables`、`baseline`、`contract`)：

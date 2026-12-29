@@ -1,6 +1,7 @@
 import assert from 'assert'
 import WServOrm from '../src/WServOrm.mjs'
 import getMapOrm from '../src/getMapOrm.mjs'
+import { cpuMs } from './tools/cpuBound.mjs'
 
 
 //替身ORM: 記錄收到之數據, 回傳形狀依w-orm系列規格(save、del回逐筆陣列, insert與delAll回聚合物件); plan可覆寫各函數之回傳
@@ -302,6 +303,35 @@ describe('R-MIX-01 mix之跨段同鍵整批拒絕', function() {
         assert.deepStrictEqual(calls, [])
     })
 
+    it('M02 各段內主鍵重複者之訊息: 前段位置由小到大且各列一次, 後段依序, 合計逾10個者只列前10個並附總數', async function() {
+        //R-MIX-01 規則4、8
+        let so = WServOrm(dsStr, WOrmStub, 'u', 'd')
+        let mix = (input) => quiet(() => getReject(so.procOrm('u1', 'tests', 'mix', input)))
+        let rows = (s) => s.split('').map((id) => ({ id }))
+        let head = 'invalid input of mix, same id in'
+        assert.strictEqual(await mix({ add: rows('abacb'), del: rows('bxab') }), `${head} add and del: add[0], add[1], add[2], add[4], del[0], del[2], del[3]`)
+        assert.strictEqual(await mix({ del: rows('zyzy'), diff: rows('yyz') }), `${head} del and diff: del[0], del[1], del[2], del[3], diff[0], diff[1], diff[2]`)
+        let refs = Array.from({ length: 10 }, (_, k) => `add[${k + 2}]`).join(', ')
+        let long = await mix({ add: rows(`xy${'a'.repeat(12)}`), del: rows('aa') })
+        assert.ok(long.startsWith(`${head} add and del: ${refs}`) && long.includes('14') && !long.includes('add[12]'), long)
+        assert.deepStrictEqual(calls, [])
+    })
+
+    it('M03 主鍵大量重複時處理量與列數成正比', async function() {
+        //R-MIX-01 規則8; 上限為CPU毫秒, 原平方成長者於此列數逾10倍
+        let so = WServOrm(dsStr, WOrmStub, 'u', 'd')
+        let n = 60000
+        let mk = (id, size) => Array.from({ length: size }, () => ({ id }))
+        for (let [name, input] of [
+            ['前段重複', { add: mk('a', n), del: mk('a', 1) }],
+            ['兩段皆重複', { add: mk('a', 5000), del: mk('a', 5000) }],
+        ]) {
+            let { r, cpu } = await cpuMs(() => quiet(() => getReject(so.procOrm('u1', 'tests', 'mix', input))), `M03 ${name}`)
+            assert.ok(r.startsWith('invalid input of mix, same id in add and del: add[0], add[1]'), r)
+            assert.ok(cpu < 1500, `${name} ${cpu}`)
+        }
+    })
+
 })
 
 
@@ -358,7 +388,7 @@ describe('R-INPUT-01 寫入與delAll之輸入形狀', function() {
         assert.deepStrictEqual(calls.map((c) => c.data), [undefined, {}, { name: 'x' }])
     })
 
-    it('E04 多筆批次之空物件列補值且回報與ORM收到者一致, 單筆空物件維持原樣', async function() {
+    it('E04 陣列內之空物件列(含只有一列)補值且回報與ORM收到者一致, 單一空物件維持原樣', async function() {
         //R-ID-01 規則3(裁示D5)
         let so = WServOrm(dsUnknown, WOrmStub, 'u', 'd')
         let r1 = await so.procOrm('u1', 'tests', 'insert', [{}, { name: 'x' }])
@@ -368,9 +398,10 @@ describe('R-INPUT-01 寫入與delAll之輸入形狀', function() {
         assert.ok(calls[0].data.every((v) => isGen(v.id)) && calls[1].data.every((v) => isGen(v.id)))
         assert.deepStrictEqual(r1.map((v) => v.id), calls[0].data.map((v) => v.id))
         assert.deepStrictEqual(r2.map((v) => v.id), calls[1].data.map((v) => v.id))
-        assert.deepStrictEqual(calls[2].data, [{}])
+        assert.ok(calls[2].data.length === 1 && isGen(calls[2].data[0].id))
+        assert.deepStrictEqual(r3.map((v) => v.id), calls[2].data.map((v) => v.id))
         assert.deepStrictEqual(calls[3].data, {})
-        assert.deepStrictEqual([r3, r4], [[{ id: undefined }], { id: undefined }])
+        assert.deepStrictEqual(r4, { id: undefined })
     })
 
 })

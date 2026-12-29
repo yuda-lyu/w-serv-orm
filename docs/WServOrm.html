@@ -82,7 +82,7 @@ save、del與mix之del、diff：ORM回傳之逐筆陣列有任一筆不是ok為1
 insert(含mix之新增)與delAll：ORM之錯誤皆整批reject，回傳須為聚合物件且ok為1(或非空陣列而每筆ok皆為1)，否則以固定字串'failed to insert data'、'failed to delete data'reject，已寫入或刪除之筆無從回復；mix之新增遇此視為整批性錯誤而立即reject，後續del、diff步驟不執行。略過既有主鍵(n為0、ok為1)為正常結果。備份還原(recover)之逐表insert同此判準；還原中途失敗一律於該表停止並以Error reject，訊息列出失敗之表、原因與先前已寫入之表(沒有者不列)：'failed to recover data into table[表名]: '接ORM回傳原文(逐筆陣列則列失敗筆{k,id,err}，至多前10筆並附總筆數)或insert拋出或reject之訊息，建表失敗者為'failed to create storage for table[表名]: '接createStorage拋出或reject之訊息，例如'failed to recover data into table[b]: E; tables already written: a'；拋出或reject之原值(憑證已遮罩)在該Error之cause。之後之表不寫入，先前之表與該表已被ORM寫入之筆無從回復。
 讀取類select之回傳為數據列(列內欄位可能名為ok)，失敗只以reject表達，不檢查ok；備份(backup)則要求各表之select resolve陣列，否則reject。
 mix之各步驟遇單筆失敗不中斷後續步驟，待全部步驟完成後一併reject；遇整批性錯誤則立即reject，後續步驟不執行，訊息併入先前步驟已累積之逐筆失敗(依步驟之序以'; '相接)，如'failed to delete data: data[1]; failed to update data'。mix於resolve時回傳各步驟所處理之列之id(依add、del、diff之序串接，del之列不分是否命中)。</p>
-<p>insert、save與mix之新增、修改，數據未帶主鍵(id為undefined、null、空字串，或無id鍵)者，若資料表之主鍵欄為id且為字串型(或型別未知；型別如STRING(36)者以括號前之字判定)，由本套件產生主鍵(同各ORM之genIDSeq)並於resolve時回傳；單一空物件與只含一個空物件之陣列不補(ORM視為無效輸入而不寫入)，多筆批次中之空物件列則補。主鍵給了而無效者(非空字串、非有限數字，且非上述未帶者：布林、物件、陣列、NaN、±Infinity、BigInt、Symbol、Date、函數，及new String、new Number等包裝物件)不補值，於任何寫入之前整批reject且不寫入任何一筆(含同批之有效列與未帶列)，訊息列其位置而不回顯主鍵，如'failed to insert data, invalid id: data[1]'(save為'failed to save data, invalid id: …'，mix之新增為'failed to insert data, invalid id: …'、修改為'failed to update data, invalid id: …'，同時有誤者以'; '串接；2026-11-20起，原視為未提供而補新主鍵寫入，與各w-orm-*「主鍵給了而非字串即拒絕、不得靜默換成新主鍵」一致)；del與mix之刪除不檢查(交ORM逐筆處置)，主鍵欄為整數型等(本套件不補值)之資料表亦不檢查。
+<p>insert、save與mix之新增、修改，數據未帶主鍵(id為undefined、null、空字串，或無id鍵)者，若資料表之主鍵欄為id且為字串型(或型別未知；型別如STRING(36)者以括號前之字判定)，由本套件產生主鍵(同各ORM之genIDSeq)並於resolve時回傳；單一空物件(不在陣列內)為沒有數據，不補主鍵亦不加稽核欄位而不寫入，resolve { id: undefined }；陣列內之空物件列(含只有一列者)為一列沒有主鍵之資料，照常補主鍵與稽核欄位而寫入並回傳主鍵。主鍵給了而無效者(非空字串、非有限數字，且非上述未帶者：布林、物件、陣列、NaN、±Infinity、BigInt、Symbol、Date、函數，及new String、new Number等包裝物件)不補值，於任何寫入之前整批reject且不寫入任何一筆(含同批之有效列與未帶列)，訊息列其位置而不回顯主鍵，如'failed to insert data, invalid id: data[1]'(save為'failed to save data, invalid id: …'，mix之新增為'failed to insert data, invalid id: …'、修改為'failed to update data, invalid id: …'，同時有誤者以'; '串接；2026-11-20起，原視為未提供而補新主鍵寫入，與各w-orm-*「主鍵給了而非字串即拒絕、不得靜默換成新主鍵」一致)；del與mix之刪除不檢查(交ORM逐筆處置)，主鍵欄為整數型等(本套件不補值)之資料表亦不檢查。
 主鍵欄為字串型(或型別未知)之資料表，主鍵為有限數字者一律以其字串形式處置(如123視為'123')：寫入、resolve回傳、del與mix之刪除，以及select、delAll條件中主鍵之比較($eq、$ne、$gt、$gte、$lt、$lte、$in、$nin，含$and、$or之內)皆同，故以數字或其字串形式寫入、查詢與刪除者為同一筆，範圍比較依字串之字典序；主鍵欄為整數型者不轉型。轉型只作用於procOrm，經woItems直接操作者不轉型。舊版w-orm-mongodb(2025-04-29以前)保留之數字主鍵資料，以數字查詢將查不到。
 reject時不回傳補出之主鍵，故重送未帶主鍵之數據會再產生新主鍵而重複寫入，需冪等重送者請自帶主鍵(非空字串或有限數字)；save帶主鍵者重送以主鍵覆寫，del重送時已刪除者為主鍵未命中。
 回傳之id為本套件依輸入(含補值與轉型)所得之主鍵，非ORM之寫入結果；ORM之比對規則較寬者(如w-orm-mdb之Jet不分大小寫、忽略尾端空白)，insert略過或save命中之對象可能與回傳之id不同。lmdb、lowdb、level、mongodb等主鍵固定為字串id之ORM，其資料表之id須為字串型pk或不標型別；本套件以id為主鍵，主鍵欄非id之ORM(如w-orm-postgresql預設為time)之回傳id不具主鍵意義。
@@ -100,9 +100,9 @@ insert、save與mix之新增、修改，寫入前各欄位之字串皆經wsemi�
 (2)withTabLocks(tableNames, fn)：每個實例一個鎖管理器(wsemi之pmKeyMutex)，每表一鍵；tableNames為本實例資料表名之非空陣列(含不存在之表名者拋Error，避免拼錯而鎖到無人使用之鍵)，去重後依表名碼元序逐一取鎖(多表呼叫之取鎖順序固定，不死結)，取齊後執行fn(無參數)並回傳其結果，成敗皆釋放；fn之reject原樣轉出。等候上限為opt.lockWaitMs(預設600000毫秒，自呼叫起算，多表共用同一上限)：逾時者reject一個Error，message與key皆為'lockWaitTimeout'、code為'TIMEOUT'，其fn永不執行(沒有任何寫入，可重試)，已取得之其他表鎖隨之釋放。上限只及等候，fn、read、write之執行不設時限且無法中斷，其內之外部呼叫須由使用端自帶時限；持有者之鎖不會因他人等候逾時而被釋放(逾時不表示持有者已停止，釋放會使兩者同時寫入)，故持有者不落定期間，同表之後到者皆會得到'lockWaitTimeout'。等候中之計時器會使行程存活至上限到時。鎖內工作本來就較久者設較大之值，希望較快得到回覆者設較小之值。不可重入：fn內不得再對同表呼叫withTabLocks或guardWrite(同鍵排隊等待自己，至上限到時才失敗)，既有自行取鎖之函式不得再外包同鍵鎖；<strong>巢狀取不同表亦有死結風險</strong>：每次呼叫內雖依碼元序取鎖，跨層(fn內再呼叫)之次序不受控，一個呼叫先持b再等a、另一個先持a再等b即互等，至其中一方之上限到時才失敗(其外層已寫入者不回復)，此上限只使呼叫得以結束，不是支援巢狀；故須一次宣告全部要用之表(如['users','tokens'])，不得於fn內再取其他表之鎖(若必須巢狀，所有呼叫路徑須依同一全域遞增次序)；逐列實體之業務鎖與表鎖並用時，先取表鎖、後取實體鎖。同表之所有寫入者(後台存檔、逐列寫入、外部同步、系統直寫雙方欄位)須共用同一實例之withTabLocks，鎖只在同一行程之同一實例內有效(多行程部署不在支援範圍)。
 (3)guardWrite({ tables, read, baseline, contract, write })：withTabLocks(tables)內依序read()(呼叫端之新鮮讀取，須resolve陣列，不得經ORM快取)、compareBaseline(rows, baseline, contract)、write(rows)，回傳write之結果。輸入須為純物件且只收上述五鍵，於取鎖與read之前檢查：其他鍵(如拼錯為baseLine、Symbol鍵、不可列舉之鍵)reject 'invalid input of guardWrite, unsupported key'，存取器reject 'invalid input of guardWrite, accessor property is not supported'；給了contract者須同時寫明baseline鍵(只認自有鍵)，否則reject 'invalid input of guardWrite, contract needs baseline (undefined to skip the comparison)'，使漏寫基準者不致略過比對而覆蓋他人之修改。baseline為undefined(寫明不帶基準之寫入)時跳過比對但仍取鎖與讀取，本套件無法分辨有意不帶與值算成undefined，基準必經之流程須於呼叫前自行確認其值不是undefined；null與其他非undefined之值皆比對，格式不合者reject 'baselineFormat'(不降級為不帶基準)。不符時reject一個Error：message與key皆為固定英文拒收鍵(baselineMismatch、rowNotFound、baselineFormat；等候表鎖逾時者為lockWaitTimeout)，基準不符者另附added、removed、changed(id陣列)與reordered(布林)供診斷，write不被呼叫。contract.table若有，須在tables內。write自身之reject(如procOrm之字串)原樣轉出，使用端以baseline.mjs之getRejectKey(err)取得拒收鍵(字串原樣、Error取其key、其餘為null)。同樣不可重入：write內勿再取鎖(同表重入、巢狀取他表之限制同withTabLocks)，須寫入時直接呼叫procOrm或woItems。write內寫入時，只可寫契約之pk與fields(客戶端欄位與雙方欄位)，伺服器專有欄位與系統欄位不得出現於寫入列(否則客戶端持舊列整列送出時會把系統已改之值回寫成舊值，規格V5)，可用baseline.mjs之pickWriteRow取白名單；整表存檔之刪除集合須為「基準內且在scope內之id − 送出之id」，不得用「庫內全部 − 送出」(會刪掉他人於載入後新增者，規格V8)。
 (4)純函數子模組src/baseline.mjs(零import，可由瀏覽器端以w-serv-orm/src/baseline.mjs深層匯入)：digestRow、buildBaseline、compareBaseline、checkContract、isBaselineValid、cyrb53、pickWriteRow、getRejectKey，規則見該檔與README；不提供雜湊快取。
-(5)輸入之取得時點：procOrm之opt、withTabLocks之tableNames，與guardWrite之tables、baseline、contract，於呼叫當下取得快照；procOrm之寫入列、mix各段之列與帶mustExist之del之列，於檢查函數與前處理完成之後、任何ORM操作之前取得快照。取得之後呼叫端改動所傳之物件者，不影響該次之檢查、寫入與刪除。</p>
-<p>深層匯入：下游得深層匯入之檔(公開子模組，本檔為其主入口)之清單與穩定性承諾見README〈公開子模組〉(單一來源)，未列者為內部檔，不保證穩定；測試要在不碰資料庫下取得真實procOrm，可傳替身WOrm(建構函數，收{ url, db, cl }，回該表之實例)給本函數。</p>
-<p>擴充函數(addFunCheck、addFunPreProcessing、addFunPostProcessing)屬於各實例，重建實例後須重新註冊；註冊時須傳入函數，否則立即拋錯(addFunCheck另令該實例之procOrm一律reject)；註冊函數返回時即生效，之後開始之procOrm呼叫皆套用，已在執行中之呼叫不套用。已移除之opt.onTrace(原用於通知生效)仍以第2參數傳入者拋Error 'invalid opt.onTrace of addFunCheck: must be removed, functions take effect immediately'(函數名依實際，addFunCheck同樣令該實例之procOrm一律reject)，讀取onTrace即拋錯者視同仍給，第2參數之其他值不使用。
+(5)輸入之取得時點：procOrm之opt、withTabLocks之tableNames，與guardWrite之tables、baseline、contract，於呼叫當下取得快照；procOrm之寫入列、mix各段之列與帶mustExist之del之列，於檢查函數與前處理完成之後、任何ORM操作之前取得快照(del之列讀不到主鍵者，與函數、原始值，原樣交ORM逐筆處置)。取得之後呼叫端改動所傳之物件者，不影響該次之檢查、寫入與刪除。</p>
+<p>深層匯入：下游得深層匯入之檔(公開子模組，本檔為其主入口)之清單與穩定性承諾見README〈公開子模組〉(單一來源)，未列者為內部檔，不保證穩定；測試要在不碰資料庫下取得真實procOrm，可傳替身WOrm(建構函數，收{ url, db, cl }與opt.ormOpt之各鍵，回該表之實例)給本函數。</p>
+<p>擴充函數(addFunCheck、addFunPreProcessing、addFunPostProcessing)屬於各實例，重建實例後須重新註冊；註冊時須傳入函數，否則立即拋錯(addFunCheck另令該實例之procOrm一律reject)；註冊函數返回時即生效，之後開始之procOrm呼叫皆套用，已在執行中之呼叫不套用(各階段之函數於呼叫開始時一次取定，於檢查函數、前處理內或等候ORM期間註冊者亦同)。已移除之opt.onTrace(原用於通知生效)仍以第2參數傳入者拋Error 'invalid opt.onTrace of addFunCheck: must be removed, functions take effect immediately'(函數名依實際，addFunCheck同樣令該實例之procOrm一律reject)，讀取onTrace即拋錯者視同仍給，第2參數之其他值不使用。
 檢查函數(addFunCheck)之契約：收{woName,userId,mode,input}，早於前處理執行，依註冊次序逐一呼叫，等候後恰為true才放行；其他任何值(undefined、null、false、1、'true'、{ state: 'error' }等)一律reject固定字串'permission denied'，自身拋錯或reject者轉出其值。每個檢查各有時限opt.checkTimeoutMs(預設10000毫秒)，逾時未落定者亦reject 'permission denied'，其後之結果捨棄。任一檢查不通過即停止，其後之檢查、前處理、ORM操作與後處理皆不執行。時限無法中斷同步執行中之函數；逾時後檢查函數仍在執行，其自身之副作用不受本套件控制，其內之外部呼叫須由使用端自帶時限。沒有註冊檢查函數者直接執行。前處理、後處理與ORM操作不設時限。
 前處理與後處理之契約：前處理逐一呼叫，各收新建之參數物件{woName,userId,mode,input}，input為前一個回傳之input，回傳須為含input之物件(input只讀取一次)否則reject；後處理逐一呼叫，各收新建之參數物件且其output為前一個之回傳值，最後之回傳值即為procOrm之回傳值。
 後處理只在check、前處理與ORM操作皆成功後執行，逐筆失敗(含del)或mix部分寫入後reject者皆不執行；後處理自身亦可reject，此時資料已寫入。後處理之input為前處理後之數據(無前處理者即呼叫端傳入之數據)，不含本套件之補值與主鍵轉型，主鍵見output。
@@ -113,7 +113,7 @@ insert、save與mix之新增、修改，寫入前各欄位之字串皆經wsemi�
 本套件以固定詞彙組成之reject與throw(procOrm之固定字串、逐筆失敗之位置訊息、rowNotFound、permission denied、守門函數之訊息等)一律原樣，不經遮罩；讀寫備份檔失敗者為固定文字並帶系統錯誤碼code；recover與genTestData之失敗訊息只對其中之主鍵、ORM回傳原文與ORM之錯誤訊息逐值遮罩憑證後再組成文字，無法序列化之原文改為只含型別之固定字樣(如'<cannot be serialized: object>')。withTabLocks之fn與guardWrite之read、write之reject原樣轉出(多為procOrm之固定詞彙，供getRejectKey判讀)。</p>
 <p>診斷輸出(規則帳本R-DIAG-01)：寫入失敗、輸入被拒等情形本套件會輸出一行診斷，行程標準輸出常被pm2或容器log收集而主鍵可能是使用者識別，故預設不輸出主鍵、資料值與ORM錯誤原文，只輸出標籤(含表名與操作，如'users.save fail')與不含個資之摘要：逐筆失敗為{ n: 失敗筆數, ks: [前10筆之位置] }，ORM回聚合物件而ok為0者為{ ok: 0 }，回傳其他無法確認成功之值者為{ type: 型別名稱 }，ORM或後端reject或拋錯為wsemi之getDiagBriefErr之{ errType, errCode? }(errType只列內建錯誤類別名，其餘為'Error'，字串reject為'string'；errCode只收wsemi明列之代碼集合，本套件宣告sqlstate、sqlite、mysql、mssql、mongo、mongoServer、lmdb、level並讀巢狀之original、parent、cause)，被拒之條件為{ reason: 固定拒收句 }，呼叫端傳入之無效參數(ds、WOrm、url、db、woItems、fp、實例之recover之genModels與needCreateStorage，與procOrm之woName、mode)為{ type: 型別名稱 }，檢查函數未放行為{ reason: 'result is not true', type: 回傳值之型別名稱 }、逾時為{ reason: 'timeout' }，等候表鎖逾時為{ tables: 本次要取之表名 }，進度為{ table: 表名 }。
 出口、遮罩、細節拷貝與錯誤摘要一律由wsemi之getDiag系列處理(wsemi規則帳本R-DIAG-01；選項與細節之完整規則以wsemi各函數之JSDoc為準)，本套件只宣告秘密來源(本實例之url：連線字串之帳密，或檔案位置之儲存路徑)、代碼集合與safe之鍵(src/getDiagBrief.mjs)；src內沒有直接之console呼叫，全部站點寫console.log。procOrm之resolve與reject內容與時機不因診斷選項改變。
-opt.logDetail(布林，預設false)為true時console輸出console.log(標籤, 細節)，細節含主鍵與錯誤原文、連線憑證已遮罩(供除錯)；opt.funLog(label, safe, detail)為使用端提供之紀錄函式，給予時診斷輸出只交給它而不寫console，label為標籤、safe為上述摘要(無則undefined)、detail為細節(無則不傳)，細節一律為wsemi之maskDiagCopy之遮罩拷貝(不交出原參照、不沿用使用端原型、有界)，使用端原地改動不影響結果；funLog帶noDetail===true者(wsemi之genDiagFunLog所產生者)只收(label, safe)；funLog同步拋錯或回傳rejected promise皆被吞下而不影響procOrm；funLog優先於logDetail。選項只於建構時讀取一次，型別錯誤者(logDetail非布林、funLog非函數、checkTimeoutMs與lockWaitMs非1至2147483647之整數)取預設值而不拋錯，opt.debug為true時各提示一次(不含其值)；opt不是一般物件者視為未給。各實例各自持有設定。實例上之backup與recover(參數不變，各實例之函數身分不同)之診斷輸出依本實例之設定，getDb之backup與recover、genTestData、getSettings則依其各自opt之同名選項(型別錯誤者忽略並用預設，同其bLog)。建議會把標準輸出交給pm2或容器收集之服務(如w-web-*)以opt.funLog接管。</p>
+opt.logDetail(布林，預設false)為true時console輸出console.log(標籤, 細節)，細節含主鍵與錯誤原文、連線憑證已遮罩(供除錯)；opt.funLog(label, safe, detail)為使用端提供之紀錄函式，給予時診斷輸出只交給它而不寫console，label為標籤、safe為上述摘要(無則undefined)、detail為細節(無則不傳)，細節一律為wsemi之maskDiagCopy之遮罩拷貝(不交出原參照、不沿用使用端原型、有界)，使用端原地改動不影響結果；funLog帶noDetail===true者(wsemi之genDiagFunLog所產生者)只收(label, safe)；funLog同步拋錯或回傳rejected promise皆被吞下而不影響procOrm；funLog優先於logDetail。選項只於建構時讀取一次，型別錯誤者(logDetail非布林、funLog非函數、checkTimeoutMs與lockWaitMs非1至2147483647之整數)取預設值而不拋錯，opt.debug為true時各提示一次(不含其值；有funLog者以(整句提示文字, { fn, reason, key })呼叫它，此為選項提示，不是上述之(label, safe, detail)，否則寫console.warn；同一行程內同一選項只提示一次)；opt.ormOpt為例外，給了而不是一般物件者於建立任何ORM之前拋錯；opt不是一般物件者視為未給。各實例各自持有設定。實例上之backup與recover(參數不變，各實例之函數身分不同)之診斷輸出依本實例之設定，失敗者恰輸出一則(已有專屬標籤者如'users.insert fail'、'fp'不另輸出，其餘為'backup catch'、'recover catch')，getDb之backup與recover、genTestData、getSettings則依其各自opt之同名選項(型別錯誤者忽略並用預設，同其bLog)。建議會把標準輸出交給pm2或容器收集之服務(如w-web-*)以opt.funLog接管。</p>
 <p>授權：procOrm不做授權，不檢查使用者，亦不依使用者過濾數據；userId只供寫入稽核欄位(userId、userIdUpdate)與交給擴充函數。procOrm開放給前端時(如讓前端經資料通道直接操作資料表)，須由開放處負責授權；addFunCheck可掛額外檢查，惟伺服端程式之呼叫亦會經過。
 已移除之設定：useCheckUser、getUserById、useExcludeWhenNotAdmin，未給、null或false者照常建構，給予其他值即於建構時拋錯。
 身分驗證責任(跨套件原則，見自有套件庫主控之 dspec「使用者身分驗證原則」)：自1.1.10起本套件不驗證token與使用者，傳入之userId一律視為使用方已完整驗證之身分；使用方(例如w-web-*之verifyConn與getUserIdByToken)須確認token有效、本系統使用者存在且啟用、通過部署方授權，並於函數層級檢查角色或成員。</p></li></ul></dd>
@@ -122,7 +122,7 @@ opt.logDetail(布林，預設false)為true時console輸出console.log(標籤, �
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WServOrm.mjs.html">WServOrm.mjs</a>, <a href="WServOrm.mjs.html#line250">line 250</a>
+        <a href="WServOrm.mjs.html">WServOrm.mjs</a>, <a href="WServOrm.mjs.html#line271">line 271</a>
     </li></ul></dd>
     
 
@@ -568,6 +568,46 @@ opt.logDetail(布林，預設false)為true時console輸出console.log(標籤, �
 
         <tr>
             
+                <td class="name"><code>ormOpt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>{}</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入交給各資料表之ORM建構之其他選項物件(如後端之opt.connectTimeoutMs、opt.queryTimeoutMs，可用之鍵依所用w-orm-*)，須為一般物件，給了(非undefined、null)而不是者於建立任何ORM之前拋Error 'invalid opt.ormOpt: must be a plain object'；於建構時取一次淺層快照，各資料表各收一個新物件；其內之url、db、cl不採用，一律為本函數之引數與資料表名；連線帳密須寫於url，只有url登錄為須遮罩之秘密；預設{}</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
                 <td class="name"><code>debug</code></td>
             
 
@@ -601,7 +641,7 @@ opt.logDetail(布林，預設false)為true時console輸出console.log(標籤, �
                 </td>
             
 
-            <td class="description last"><p>輸入選項無效而取預設時是否提示布林值，預設false</p></td>
+            <td class="description last"><p>輸入選項無效而取預設時是否提示布林值，預設false；有opt.funLog者以(整句提示文字, { fn, reason, key })呼叫它，否則寫console.warn，同一行程內同一選項只提示一次</p></td>
         </tr>
 
     
@@ -693,7 +733,7 @@ opt.logDetail(布林，預設false)為true時console輸出console.log(標籤, �
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 18:53:36 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 29 2026 08:17:48 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

@@ -10,6 +10,7 @@ import o2j from 'wsemi/src/o2j.mjs'
 import nowms2strp from 'wsemi/src/nowms2strp.mjs'
 import genID from 'wsemi/src/genID.mjs'
 import haskey from 'wsemi/src/haskey.mjs'
+import setOwnKey from 'wsemi/src/setOwnKey.mjs'
 import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
@@ -42,8 +43,8 @@ async function genModels(ds, genModelsByTabs, fdModels, bLog, diag) {
             return true //跳出換下一個
         }
 
-        //save, 以defineProperty寫入: 表名為__proto__時賦值會改設原型而遺漏該表(同getWoItems)
-        Object.defineProperty(tabs, name, { value: ds[name].settings, writable: true, enumerable: true, configurable: true })
+        //save, 以setOwnKey寫入: 表名為__proto__時賦值會改設原型而遺漏該表(同getWoItems)
+        setOwnKey(tabs, name, ds[name].settings)
 
     })
     if (bLog) {
@@ -65,12 +66,12 @@ async function genModels(ds, genModelsByTabs, fdModels, bLog, diag) {
  * 各表以select取全部數據，寫入「模組載入時之工作目錄」(載入後改變cwd不影響)下之backup-時間-亂碼.json(時間為本機時區之17位數字YYYYMMDDHHmmssSSS，亂碼為8字元英數字，故同一時刻之多次備份各留一檔；依檔名排序即時間序，同一毫秒者除外)，內容為[{ name, data }, ...]；任一資料表之select不是resolve陣列者reject且不寫檔；檔案先寫暫存檔再就位，中途中止不會留下不完整之備份檔，寫檔失敗之錯誤為固定文字'failed to write backup file'並帶系統錯誤碼code；各表依序讀取，不是同一時點之快照；成功resolve undefined，失敗印診斷輸出後reject(外來錯誤之連線憑證已遮罩)，令呼叫端(含未await之頂層腳本)可偵測。
  * 診斷輸出依opt.bLog、opt.logDetail、opt.funLog(型別錯誤者忽略並用預設)，見README〈Diagnostic output〉。
  *
- * @param {Object} woItems 輸入各資料表ORM實例物件(如WServOrm回傳物件之woItems)
+ * @param {Object} woItems 輸入各資料表ORM實例物件(如WServOrm回傳物件之woItems)；本函數不建立ORM，後端之逾時等選項於建立該實例時以WServOrm之opt.ormOpt給予
  * @param {Object} [opt={}] 輸入設定物件，預設{}；須為一般物件，其他視為未給
  * @param {Boolean} [opt.bLog=true] 輸入是否輸出完成訊息，逐表之進度不受此選項控制，預設true
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時是否輸出含細節(連線憑證已遮罩)之診斷，預設false
  * @param {Function} [opt.funLog] 輸入使用端提供之紀錄函式(label, safe, detail)，給予時診斷輸出只交給它
- * @param {Boolean} [opt.debug=false] 輸入選項無效而取預設時是否提示布林值，預設false
+ * @param {Boolean} [opt.debug=false] 輸入選項無效而取預設時是否提示布林值，預設false；有opt.funLog者以(整句提示文字, { fn, reason, key })呼叫它，否則寫console.warn，同一行程內同一選項只提示一次
  * @returns {Promise<undefined>} 回傳Promise，成功resolve undefined，失敗reject
  * @example
  *
@@ -131,7 +132,7 @@ async function backup(woItems, opt = {}) {
  * opt決定是否建表與寫入範圍，故給了(非undefined、null)而不是一般物件者(類別實例、以原型繼承之選項、陣列等)不視為未給，於讀檔與任何寫入之前reject 'invalid opt: must be a plain object'；opt.bRela決定是否建表，給了而不是布林者同樣於讀檔與任何寫入之前reject 'invalid opt.bRela: must be a boolean'。
  * 關聯資料庫(opt.bRela為true)須提供opt.ds與opt.genModelsByTabs以產生model，缺則於任何寫入之前reject；genModelsByTabs可為非同步，完成後才寫入各表，其拋錯或reject者不寫入任何一表並reject該值；opt.fdModels為寫入目標，給了而無效者於讀檔與任何寫入之前reject。診斷輸出依opt.bLog、opt.logDetail、opt.funLog(型別錯誤者忽略並用預設)，見README〈Diagnostic output〉。
  *
- * @param {Object} woItems 輸入各資料表ORM實例物件(如WServOrm回傳物件之woItems)
+ * @param {Object} woItems 輸入各資料表ORM實例物件(如WServOrm回傳物件之woItems)；本函數不建立ORM，後端之逾時等選項於建立該實例時以WServOrm之opt.ormOpt給予
  * @param {String} fp 輸入備份檔路徑字串
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件，給了而不是者reject，預設{}
  * @param {Boolean} [opt.bRela=false] 輸入是否為關聯資料庫，給了而不是布林者reject，預設false
@@ -141,7 +142,7 @@ async function backup(woItems, opt = {}) {
  * @param {Boolean} [opt.bLog=true] 輸入是否輸出資料表名單(bRela為true時)與完成訊息，逐表之進度不受此選項控制，預設true
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時是否輸出含細節(連線憑證已遮罩)之診斷，預設false
  * @param {Function} [opt.funLog] 輸入使用端提供之紀錄函式(label, safe, detail)，給予時診斷輸出只交給它
- * @param {Boolean} [opt.debug=false] 輸入選項無效而取預設時是否提示布林值，預設false
+ * @param {Boolean} [opt.debug=false] 輸入選項無效而取預設時是否提示布林值，預設false；有opt.funLog者以(整句提示文字, { fn, reason, key })呼叫它，否則寫console.warn，同一行程內同一選項只提示一次
  * @returns {Promise<undefined>} 回傳Promise，成功resolve undefined，失敗reject
  * @example
  *

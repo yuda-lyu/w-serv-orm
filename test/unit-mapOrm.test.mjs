@@ -290,6 +290,28 @@ describe('mapOrm逐筆失敗', function() {
         assert.strict.deepEqual(calls.map((v) => v.fn), ['del', 'save'])
     })
 
+    it('U25 mix之del含null、undefined、原始值、陣列者: ORM回報該筆失敗者訊息列其位置, 修改照常執行; ORM回報成功者該筆回傳之id為undefined', async function() {
+        //R-PERITEM-01: 逐筆失敗之訊息不因該筆不是物件而成為failed to process input
+        for (let v of [null, undefined, 'x', 7, true, ['x']]) {
+            let saved = 0
+            let bad = true
+            plan = {
+                del: (rows) => rows.map((x) => (bad && x === v ? { ...okDel, ok: 0 } : okDel)),
+                save: (rows) => {
+                    saved++
+                    return rows.map(() => okSave)
+                },
+            }
+            let quietSo = WServOrm(ds, WOrmStub, 'stub-url', 'stub-db', { funLog: () => {} })
+            let input = { del: [{ id: 'a' }, v], diff: [{ id: 'b', name: 'n' }] }
+            let err = await getReject(quietSo.procOrm('u1', 'tests', 'mix', input))
+            assert.strict.equal(err, 'failed to delete data: data[1]', String(v))
+            assert.strict.equal(saved, 1)
+            bad = false
+            assert.strict.deepEqual(await quietSo.procOrm('u1', 'tests', 'mix', input), [{ id: 'a' }, { id: undefined }, { id: 'b' }], String(v))
+        }
+    })
+
     it('U16 mix之del整批reject', async function() {
         //R05: 整批性錯誤維持立即reject, 後續步驟不執行
         plan.del = () => Promise.reject(new Error('E-batch'))
@@ -550,6 +572,22 @@ describe('genTestData逐筆失敗', function() {
         }
         await genTestData(dsGen, woItems, { mode: 'funTest', bLog: false })
         assert.strict.deepEqual(saved, [{ id: 'g1' }, { id: 'g2' }])
+    })
+
+    it('U20b 使用端之funTest與funTestAndSave各收到傳入之woItems', async function() {
+        //README〈genTestData〉: 使用端函數以woItems讀取其他表之數據
+        for (let mode of ['funTest', 'funTestAndSave']) {
+            let got = []
+            let woItems = { tests: { save: async (rs) => rs.map(() => okSave) } }
+            let f = async (...args) => {
+                got.push(args)
+                return [{ id: 'g1' }]
+            }
+            await genTestData({ tests: { funTest: f, funTestAndSave: f } }, woItems, { mode, bLog: false })
+            assert.strict.equal(got.length, 1, mode)
+            assert.strict.equal(got[0].length, 1, mode)
+            assert.ok(got[0][0] === woItems, mode)
+        }
     })
 
     it('U21 funTest之save有ok為0', async function() {

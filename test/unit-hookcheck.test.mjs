@@ -282,6 +282,74 @@ describe('擴充函數之註冊與生效', function() {
         assert.deepEqual(seen, ['p1', 'p1', 'p2'])
     })
 
+    it('HC30 檢查函數執行中註冊之前處理與後處理不套用於該次呼叫, 套用於其後之呼叫', async function() {
+        let { so } = mkSo()
+        let seen = []
+        let once = true
+        so.addFunCheck(async () => {
+            if (once) {
+                once = false
+                so.addFunPreProcessing(pass('addFunPreProcessing', seen, 'pre'))
+                so.addFunPostProcessing(pass('addFunPostProcessing', seen, 'post'))
+            }
+            return true
+        })
+        await so.procOrm('u1', 'a', 'select', {})
+        assert.deepEqual(seen, [])
+        await so.procOrm('u1', 'a', 'select', {})
+        assert.deepEqual(seen, ['pre', 'post'])
+    })
+
+    it('HC31 前處理執行中與等候ORM期間註冊之後處理不套用於該次呼叫', async function() {
+        let { so, stub } = mkSo()
+        let seen = []
+        let nPre = 0
+        so.addFunPreProcessing((x) => {
+            nPre++
+            if (nPre === 1) {
+                so.addFunPostProcessing(pass('addFunPostProcessing', seen, 'by-pre'))
+            }
+            return { input: x.input }
+        })
+        stub.plan.select = async () => {
+            if (stub.calls.length === 1) {
+                await flush()
+                so.addFunPostProcessing(pass('addFunPostProcessing', seen, 'by-orm'))
+            }
+            return []
+        }
+        await so.procOrm('u1', 'a', 'select', {})
+        assert.deepEqual(seen, [])
+        await so.procOrm('u1', 'a', 'select', {})
+        assert.deepEqual(seen, ['by-pre', 'by-orm'])
+    })
+
+    it('HC32 兩個呼叫交錯: 各依自己開始時已註冊者執行', async function() {
+        let { so } = mkSo()
+        let seen = []
+        let gate = mkGate()
+        so.addFunCheck(async ({ userId }) => {
+            if (userId === 'u1') {
+                await gate.pm
+            }
+            return true
+        })
+        let first = so.procOrm('u1', 'a', 'select', {})
+        so.addFunPreProcessing((x) => {
+            seen.push(`pre ${x.userId}`)
+            return { input: x.input }
+        })
+        so.addFunPostProcessing((x) => {
+            seen.push(`post ${x.userId}`)
+            return x.output
+        })
+        await so.procOrm('u2', 'a', 'select', {})
+        assert.deepEqual(seen, ['pre u2', 'post u2'])
+        gate.resolve()
+        await first
+        assert.deepEqual(seen, ['pre u2', 'post u2'])
+    })
+
     it('HC23 仍給已移除之opt.onTrace者拋Error(訊息指出作法); addFunCheck另令其後之procOrm一律reject該訊息, 前後處理不留任何效果', async function() {
         for (let name of NAMES) {
             for (let onTrace of [() => {}, 'x', 1, false]) {

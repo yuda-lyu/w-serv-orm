@@ -91,11 +91,11 @@
   6. **未知鍵**: 輸入須為純物件且只收 `tables`、`read`、`baseline`、`contract`、`write` 五鍵,以 `Reflect.ownKeys` 檢查(含 Symbol 鍵與不可列舉之鍵);其他鍵 reject `invalid input of guardWrite, unsupported key`,不回顯鍵名.原忽略未知鍵: `baseline` 拼錯者得 `undefined` 而不比對,覆蓋他人之修改.
   7. **存取器**: 任一鍵為 getter 或 setter 者 reject `invalid input of guardWrite, accessor property is not supported`,不執行之(檢查之值須即為使用之值).
   8. **`baseline` 鍵必寫**: 給了 `contract` 者須有自有之 `baseline` 鍵,否則 reject `invalid input of guardWrite, contract needs baseline (undefined to skip the comparison)`;有意不比對者寫明 `baseline: undefined`.無法分辨「有意不帶」與「值算成 `undefined`」,後者由使用端於呼叫前確認.三條皆於取鎖與 `read` 之前檢查.
-  9. **快照**(2026-12-28 so1727,晚於 1.1.97;R-SNAP-01): `tables`、`baseline`、`contract` 於取鎖與 `read` 之前取快照,比對與取鎖用快照;呼叫端於等候期間原地改動者不影響本次.原以呼叫端之物件比對: 等候期間基準被改成相符者,過時之存檔會通過而覆蓋他人之修改.不合格之 `baseline` 照舊於 `read` 之後以 `baselineFormat` 拒收.
+  9. **快照**(2026-12-28 so1727,晚於 1.1.97;R-SNAP-01): `tables`、`baseline`、`contract` 於取鎖與 `read` 之前取快照,比對與取鎖用快照;呼叫端於等候期間原地改動者不影響本次.原以呼叫端之物件比對: 等候期間基準被改成相符者,過時之存檔會通過而覆蓋他人之修改.不合格之 `baseline` 照舊於 `read` 之後以 `baselineFormat` 拒收.`contract` 先取快照再檢查(2026-12-29 so1838,R-SNAP-01 規則 4b),無效者於取鎖之前以 `checkContract` 之原訊息拒收.
 - 依據: 規格 §6、V1、V4、V5、V12、V13、V14;方案 v2 採納表 22、23;規則 6-8 為主控排程第 1533 項.
 - 規格未定而由本輪依原則決定者: `read` 恆必填(統一契約,不讓 `write` 收到可能為 undefined 之 rows);Error 形狀(message 與 key 同為拒收鍵);`contract.table` 須在 `tables` 內.
 - 盤點指令: Grep `guardWrite|compareBaseline` 於 `src/`: 命中應只有 `src/WServOrm.mjs`、`src/baseline.mjs`.
-- 測試: `test/unit-guard.test.mjs` W01-W12;`test/unit-lockwait.test.mjs` GI01-GI07(規則 6-8);`test/unit-snapshot.test.mjs` SN07-SN10、SN15(規則 9);`test/api-guard.test.mjs` R07-R12、R09b(V5 整列舊值回寫之對照)、R15(V8 整表存檔之刪除集合參考流程)(真 lowdb: V2、V3、V4、V5、V6、V7、V8、V9、V14).
+- 測試: `test/unit-guard.test.mjs` W01-W12;`test/unit-lockwait.test.mjs` GI01-GI07(規則 6-8);`test/unit-snapshot.test.mjs` SN07-SN10、SN15、SN19-SN21(規則 9);`test/api-guard.test.mjs` R07-R12、R09b(V5 整列舊值回寫之對照)、R15(V8 整表存檔之刪除集合參考流程)(真 lowdb: V2、V3、V4、V5、V6、V7、V8、V9、V14).
 - 已知限制: 原子性只在同一行程、同一實例、同表之所有寫入者皆取同一表鎖時成立(規格 §12);`read` 是否新鮮由呼叫端負責.
 
 ## R-ONLYMOD-01 procOrm 第 5 參數 opt.mustExist: 只改不增與刪除回報未命中

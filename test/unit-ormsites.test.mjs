@@ -52,6 +52,12 @@ describe('ORM呼叫站點盤點', function() {
         assert.strict.deepEqual(got, {})
     })
 
+    it('O04 以Object.defineProperty建立屬性之站點同已歸類之表: 只為建立一個自有欄位者用wsemi之setOwnKey', function() {
+        //R-INPUT-01 規則5: baseline(零相依)、getMapOrm(原型上可能有setter之列、複製描述子、診斷快照)、WServOrm(沿用原型之契約快照)為刻意不換
+        let got = scan(/Object\.(defineProperty)\(/g)
+        assert.strict.deepEqual(got, { 'WServOrm.mjs': { defineProperty: 1 }, 'baseline.mjs': { defineProperty: 1 }, 'getMapOrm.mjs': { defineProperty: 4 } })
+    })
+
     it('O03 ORM建構僅getWoItems一處', function() {
         //R-ORM-RESULT-01: 建構失敗以拋錯表達, 無回傳可檢查(不適用)
         let got = scan(/(new) WOrm\(/g)

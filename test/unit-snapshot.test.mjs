@@ -243,6 +243,69 @@ describe('R-SNAP-01 檢查之值即使用之值', function() {
             assert.equal(rows[0].id, 'k1')
         })
 
+        it('SN17 帶主鍵而不是一般物件之列(Date、Error、Map、陣列等)於等候期間被改動主鍵: 仍依呼叫當下之主鍵刪除', async function() {
+            let kinds = {
+                date: () => new Date(0),
+                error: () => new Error('e'),
+                regexp: () => /x/,
+                arr: () => ['z'],
+                str: () => Object('s'),
+                map: () => new Map(),
+                set: () => new Set(),
+                u8: () => new Uint8Array(2),
+                tag: () => ({ [Symbol.toStringTag]: 'T' }),
+            }
+            for (let [k, f] of Object.entries(kinds)) {
+
+                //del加mustExist: 存在檢查期間改為庫內另一列之主鍵; 陣列與單一物件
+                for (let one of [false, true]) {
+                    if (one && k === 'arr') {
+                        continue //陣列即批次
+                    }
+                    let { m, so, ids } = mkMem([{ id: 'a1' }, { id: 'b1' }])
+                    let row = Object.assign(f(), { id: 'b1' })
+                    m.plan.select = (args, tb) => {
+                        row.id = 'a1'
+                        return [...tb.values()]
+                    }
+                    await so.procOrm('u1', 'a', 'del', one ? row : [row], { mustExist: true })
+                    assert.deepEqual(ids(), ['a1'], `del ${k} ${one}`)
+                }
+
+                //mix: 新增期間改為剛新增之主鍵; 帶標籤者於此入口整批拒收
+                if (['map', 'set', 'u8', 'tag'].includes(k)) {
+                    continue
+                }
+                let { m, so, ids } = mkMem([{ id: 'b1' }])
+                let row = Object.assign(f(), { id: 'b1' })
+                m.plan.delay = 1
+                let pm = so.procOrm('u1', 'a', 'mix', { add: [{ id: 'n1' }], del: [row] })
+                await new Promise((resolve) => setTimeout(resolve, 0))
+                row.id = 'n1'
+                assert.deepEqual(await pm, [{ id: 'n1' }, { id: 'b1' }], `mix ${k}`)
+                assert.deepEqual(ids(), ['n1'], `mix ${k}`)
+            }
+        })
+
+        it('SN18 不是一般物件之列: 讀得到主鍵者交給ORM之複本只含主鍵(陣列仍為陣列), 讀不到主鍵者為原值', async function() {
+            let withId = (v, id = 'k1') => Object.assign(v, { id, note: 'x' })
+            let hide = (v) => Object.defineProperty(v, 'id', { value: 'k1', enumerable: false })
+            let olds = [new Date(0), hide(new Date(0)), withId(() => {})]
+            let rows = [withId(new Date(0)), withId(['z']), withId(new Date(0), null), withId(new Date(0), 7), ...olds]
+            let { so, dels } = mkStub('INTEGER')
+            await so.procOrm('u1', 'a', 'mix', { del: rows.filter((v) => v !== olds[1]) })
+            let d = dels()[0]
+            assert.deepEqual(d.slice(0, 4), [{ id: 'k1' }, Object.assign([], { id: 'k1' }), { id: null }, { id: 7 }])
+            assert.ok(Array.isArray(d[1]))
+            assert.ok(d[4] === olds[0] && d[5] === olds[2])
+            assert.ok(rows[0] instanceof Date && rows[0].note === 'x')
+
+            //帶mustExist之del, 主鍵不可列舉者讀不到, 不視為存在
+            let o = mkStub('INTEGER', { select: () => [{ id: 'k1' }] })
+            assert.equal(await getReject(o.so.procOrm('u1', 'a', 'del', [olds[1]], { mustExist: true })), 'rowNotFound')
+            assert.deepEqual(o.dels(), [])
+        })
+
     })
 
 
@@ -355,6 +418,109 @@ describe('R-SNAP-01 檢查之值即使用之值', function() {
             }
             let e = await getReject(so.guardWrite({ tables: ['a'], read: async () => assert.fail('不應讀取'), baseline: [], contract: { ...CG, fields: [] }, write: async () => {} }))
             assert.equal(e.message, 'invalid contract: fields needs a non-empty array')
+        })
+
+        it('SN19 contract各鍵只讀一次: 檢查與比對用同一份, 每次讀取之值不同者以第一次為準', async function() {
+            //mkCt, 各鍵皆為存取器, 第一次之後給bad之值
+            let mkCt = (good, bad, n) => {
+                let c = {}
+                for (let k of Object.keys(good)) {
+                    n[k] = 0
+                    Object.defineProperty(c, k, {
+                        enumerable: true,
+                        get: () => {
+                            n[k]++
+                            return n[k] === 1 ? good[k] : bad[k]
+                        },
+                    })
+                }
+                return c
+            }
+            let old = buildBaseline([{ id: 'r1', name: 'old', order: 1 }], CG)
+            let { so } = mkMem([])
+            let nRead = 0
+            let nWrite = 0
+            let run = (contract) => getReject(so.guardWrite({
+                tables: ['a'],
+                read: async () => {
+                    nRead++
+                    return [{ id: 'r1', name: 'now', order: 1 }]
+                },
+                baseline: old,
+                contract,
+                write: async () => {
+                    nWrite++
+                },
+            }))
+
+            //第一次有效而其後改為不比對name者: 仍以第一次之契約比對而拒收
+            let n = {}
+            let e = await run(mkCt(CG, { ...CG, fields: ['id'], pk: 1, table: 'zz' }, n))
+            assert.equal(e.key, 'baselineMismatch')
+            assert.deepEqual(n, { table: 1, pk: 1, fields: 1, orderKey: 1 })
+            assert.deepEqual([nRead, nWrite], [1, 0])
+
+            //第一次無效而其後有效者: 於read之前拒收
+            n = {}
+            e = await run(mkCt({ ...CG, pk: '' }, CG, n))
+            assert.equal(e.message, 'invalid contract: pk needs a non-empty string')
+            assert.deepEqual([nRead, nWrite], [1, 0])
+        })
+
+        it('SN20 無效之contract以原訊息於取鎖之前拒收: 不是一般物件、未知鍵(含不可列舉與Symbol鍵)', async function() {
+            class Ct {
+                constructor() {
+                    Object.assign(this, CG)
+                }
+            }
+            let hide = (k) => Object.defineProperty({ ...CG }, k, { value: 1, enumerable: false })
+            let notObj = 'invalid contract: need an object'
+            let badKey = 'invalid contract: unsupported key'
+            let cases = [
+                [null, notObj],
+                ['x', notObj],
+                [1, notObj],
+                [Object.assign(() => {}, CG), notObj],
+                [Object.assign([], CG), notObj],
+                [Object.assign(new Date(0), CG), notObj],
+                [Object.assign(Object.setPrototypeOf(new Date(0), null), CG), notObj],
+                [new Ct(), notObj],
+                [Object.create(CG), notObj],
+                [{ ...CG, orderkey: 'order' }, badKey],
+                [hide('orderkey'), badKey],
+                [hide(Symbol('s')), badKey],
+            ]
+            let { so } = mkMem([])
+            await so.withTabLocks(['a'], async () => { //他人持有該表之鎖: 於取鎖之前拒收者不必等候
+                for (let [k, [contract, msg]] of cases.entries()) {
+                    for (let baseline of [[], undefined]) {
+                        let e = await getReject(so.guardWrite({ tables: ['a'], read: async () => assert.fail('不應讀取'), baseline, contract, write: async () => assert.fail('不應寫入') }))
+                        assert.equal(e.message, msg, String(k))
+                    }
+                }
+            })
+            for (let contract of [CG, Object.assign(Object.create(null), CG), { ...CG, scope: undefined, serverOnly: null }]) {
+                assert.equal(await so.guardWrite({ tables: ['a'], read: async () => [], baseline: [], contract, write: async () => 'written' }), 'written')
+            }
+        })
+
+        it('SN21 使用端之scope收到之this為contract之快照: 不是原物件, 各鍵與屬性特性同所給之一般物件', async function() {
+            let self = null
+            let contract = {
+                ...CG,
+                scope: function() {
+                    self = this
+                    return true
+                },
+            }
+            let rows = [{ id: 'r1', name: 'x', order: 1 }]
+            let baseline = buildBaseline(rows, contract)
+            assert.ok(self === contract, '直接呼叫者為原物件')
+            let { so } = mkMem([])
+            assert.equal(await so.guardWrite({ tables: ['a'], read: async () => rows, baseline, contract, write: async () => 'written' }), 'written')
+            assert.ok(self !== contract)
+            assert.ok(Object.getPrototypeOf(self) === Object.prototype)
+            assert.deepEqual(Object.getOwnPropertyDescriptors(self), Object.getOwnPropertyDescriptors(contract))
         })
 
     })

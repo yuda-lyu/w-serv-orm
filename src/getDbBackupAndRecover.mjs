@@ -21,6 +21,15 @@ const HEAD_INSERT = 'failed to recover data into'
 const HEAD_STORAGE = 'failed to create storage for'
 
 
+function markLogged(err, logged) {
+    //記錄err已輸出過診斷並回傳err; logged為呼叫端(WServOrm實例之backup、recover)每次呼叫自帶之集合, 供其只對其餘之失敗輸出, 使每次失敗恰一則(R-DIAG-01), 未給者不記
+    if (logged) {
+        logged.add(err)
+    }
+    return err
+}
+
+
 function getMsgRecover(head, name, detail, written) {
     //還原中途失敗之訊息(Error.message, 伺服器端工具, 同genTestData含ORM原文), 各種失敗共用同一格式: 失敗之步驟與表名, 原因, 先前已寫入之表(無則不列)
     //固定詞彙與表名(部署者宣告之識別字)不經遮罩, detail內之外來值須已由呼叫端移除連線憑證(R-DIAG-01)
@@ -46,7 +55,7 @@ function getMsgFail(name, r, rows, written, diag) {
 }
 
 
-async function backup(woItems, diag = undefined) {
+async function backup(woItems, diag = undefined, logged = undefined) {
     //diag(選用, 內部): 診斷出口(WServOrm實例或getDb之diag), 令進度與無效參數之診斷輸出及對外錯誤值之遮罩依其設定(R-DIAG-01); 直接呼叫者未給即預設(安全摘要, 無登錄之秘密)
 
     //diag
@@ -57,7 +66,7 @@ async function backup(woItems, diag = undefined) {
     //check, 同recover; 否則無效值由pmSeries以字串reject, 而空物件或空陣列會產出recover拒收之空備份
     if (!iseobj(woItems)) {
         diag('woItems', getBriefType(woItems), () => woItems)
-        throw new Error('invalid woItems')
+        throw markLogged(new Error('invalid woItems'), logged)
     }
 
     //rs, 進度輸出表名(為woItems之自有鍵, 即資料表名)
@@ -87,7 +96,7 @@ async function backup(woItems, diag = undefined) {
 }
 
 
-async function recover(fp, woItems, genModels, needCreateStorage = false, diag = undefined) {
+async function recover(fp, woItems, genModels, needCreateStorage = false, diag = undefined, logged = undefined) {
     //diag(選用, 內部): 診斷出口(WServOrm實例或getDb之diag), 令逐表insert失敗之診斷輸出及對外錯誤值之遮罩依其設定(R-DIAG-01); 直接呼叫者未給即預設(安全摘要, 無登錄之秘密)
     //外來值經diag.err移除連線憑證: 模型產生器拋出或reject之值(尚未寫入任何表)原樣轉出; ORM之createStorage與insert拋出或reject之值置於cause, 所拋為列出失敗之表與已寫入之表之Error; 本函數以固定詞彙組成之Error不經遮罩
 
@@ -100,21 +109,21 @@ async function recover(fp, woItems, genModels, needCreateStorage = false, diag =
     //診斷只列型別; 標籤帶invalid, 與建表進度之標籤needCreateStorage區別
     if (genModels !== undefined && genModels !== null && !isfun(genModels)) {
         diag('invalid genModels', getBriefType(genModels))
-        throw new Error('invalid genModels: must be a function')
+        throw markLogged(new Error('invalid genModels: must be a function'), logged)
     }
     if (needCreateStorage !== undefined && needCreateStorage !== null && !isbol(needCreateStorage)) {
         diag('invalid needCreateStorage', getBriefType(needCreateStorage))
-        throw new Error('invalid needCreateStorage: must be a boolean')
+        throw markLogged(new Error('invalid needCreateStorage: must be a boolean'), logged)
     }
 
     //check
     if (!fsIsFile(fp)) {
         diag('fp', getBriefType(fp), () => fp)
-        throw new Error('fp is not exist')
+        throw markLogged(new Error('fp is not exist'), logged)
     }
     if (!iseobj(woItems)) {
         diag('woItems', getBriefType(woItems), () => woItems)
-        throw new Error('invalid woItems')
+        throw markLogged(new Error('invalid woItems'), logged)
     }
 
     //rj, 讀檔並解析(檔首之BOM由fsReadJson移除); 讀檔失敗者為固定文字並帶系統錯誤碼code, 解析失敗者與內容不合者同一訊息
@@ -190,7 +199,7 @@ async function recover(fp, woItems, genModels, needCreateStorage = false, diag =
                     err = getErrRecover(HEAD_INSERT, v.name, e, written, diag)
                 }
                 diag(`${v.name}.insert fail`, getBriefResult(r), () => r)
-                throw err
+                throw markLogged(err, logged)
             }
 
             written.push(v.name)

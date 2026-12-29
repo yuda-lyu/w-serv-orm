@@ -2476,7 +2476,7 @@ describe('JSON來源之一般輸入行為鎖定(S08): 第82項修正不改變資
     let refWrite = (data, cast) => {
         let one = !Array.isArray(data)
         let rows = (one ? [data] : data).map((v) => ({ ...v, ...(cast && 'id' in v ? { id: castId(v.id, true) } : {}) }))
-        let effective = one ? Object.keys(rows[0]).length > 0 : (rows.length >= 2 || (rows.length === 1 && Object.keys(rows[0]).length > 0))
+        let effective = one ? Object.keys(rows[0]).length > 0 : rows.length > 0
         if (cast && effective) {
             rows = rows.map((v) => (typeof v.id === 'string' && v.id.length > 0 ? v : { ...v, id: GEN }))
         }

@@ -132,15 +132,21 @@ async function procOrm(st, userId, woName, mode, input, opt) {
     }
     let optOrm = opt === undefined ? undefined : { mustExist: optProc.mustExist, keepUserId: optProc.keepUserId }
 
-    //funChecks, 擴充檢查, 提供給各 mOrm[OOO].mjs 檢查; 逐一執行, 任一不通過即停止; 迭代前先取快照, 呼叫進行中註冊者不套用於本次呼叫
-    for (let f of [...st.funChecks]) {
+    //funs, 三階段擴充函數之快照, 於呼叫開始時一次取得: 其後註冊者(不論於哪一階段)不套用於本次呼叫, 只套用於之後開始之呼叫(R-HOOK-01 規則3)
+    let funs = {
+        checks: [...st.funChecks],
+        pres: [...st.funPreProcessing],
+        posts: [...st.funPostProcessing],
+    }
+
+    //funChecks, 擴充檢查, 提供給各 mOrm[OOO].mjs 檢查; 逐一執行, 任一不通過即停止
+    for (let f of funs.checks) {
         await runCheck(st, f, { woName, userId, mode, input })
     }
 
     //funPreProcessing, 擴充前處理input, 提供給各 mOrm[OOO].mjs 前處理
     //逐一呼叫, 各前處理皆收新建之參數物件, input為前一個回傳之input; 回傳須為含input之物件, 否則reject, 避免input成為undefined而令select回全表
-    //迭代前先取快照, 呼叫進行中註冊者不套用於本次呼叫
-    for (let f of [...st.funPreProcessing]) {
+    for (let f of funs.pres) {
         let inputOut
         try {
             let paramsOut = await f({ woName, userId, mode, input })
@@ -160,8 +166,8 @@ async function procOrm(st, userId, woName, mode, input, opt) {
     let output = await st.mapOrm(userId, woName, mode, input, optOrm)
 
     //funPostProcessing, 擴充後處理output, 提供給各 mOrm[OOO].mjs 後處理
-    //逐一呼叫, 各後處理皆收新建之參數物件, output為前一個之回傳值, 回傳值成為新output; 迭代前先取快照
-    for (let f of [...st.funPostProcessing]) {
+    //逐一呼叫, 各後處理皆收新建之參數物件, output為前一個之回傳值, 回傳值成為新output
+    for (let f of funs.posts) {
         try {
             output = await f({ woName, userId, mode, input, output })
         }

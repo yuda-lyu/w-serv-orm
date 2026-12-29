@@ -4,6 +4,7 @@ import iseobj from 'wsemi/src/iseobj.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
+import setOwnKey from 'wsemi/src/setOwnKey.mjs'
 import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
 import { genDiag, getBriefType } from './getDiagBrief.mjs'
 
@@ -27,8 +28,9 @@ async function closeWoItems(woItems, diag) {
 }
 
 
-function getWoItems(ds, WOrm, url, db, diag = undefined) {
+function getWoItems(ds, WOrm, url, db, diag = undefined, ormOpt = {}) {
     //diag(選用, 內部): WServOrm之診斷出口, 無效參數之診斷輸出依其設定(R-DIAG-01): 預設只列型別, 不列呼叫端傳入之無效值(可能含連線字串帳密等); 未給者以預設設定與url之秘密建立
+    //ormOpt(選用, 內部): 交給各資料表之ORM建構之其他選項(如逾時), 為WServOrm已檢查之快照
 
     //diag
     if (!isfun(diag)) {
@@ -63,8 +65,8 @@ function getWoItems(ds, WOrm, url, db, diag = undefined) {
     let woItems = {}
     each(keys(ds), (v) => {
 
-        //useOpt
-        let useOpt = { url, db, cl: v }
+        //useOpt, 每表各一新物件; url、db、cl置於其後, 不被ormOpt覆寫
+        let useOpt = { ...ormOpt, url, db, cl: v }
 
         //wo, ORM建構拋出之值為外來值(可能回顯連線字串), 經diag.err移除連線憑證後轉出(R-DIAG-01)
         let wo = null
@@ -76,8 +78,8 @@ function getWoItems(ds, WOrm, url, db, diag = undefined) {
             throw diag.err(err)
         }
 
-        //save, 以defineProperty建立自有屬性: 不用woItems[v]=wo, ds之鍵為__proto__時會改設woItems之原型而該表不可用(R-INPUT-01 規則5)
-        Object.defineProperty(woItems, v, { value: wo, enumerable: true, writable: true, configurable: true })
+        //save, 以setOwnKey建立自有屬性: 不用woItems[v]=wo, ds之鍵為__proto__時會改設woItems之原型而該表不可用(R-INPUT-01 規則5)
+        setOwnKey(woItems, v, wo)
 
         // //change, 當數據有改變時清除快取
         // wo.on('change', (mode) => {

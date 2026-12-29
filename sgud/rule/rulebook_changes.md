@@ -90,13 +90,23 @@
   - 前處理回傳之 `input` 只讀一次,讀取拋錯經 `diag.err`(R-HOOK-01 規則 3);模型產生器所收之 `tabs` 不再遺漏名為 `__proto__` 之表(R-DB-01 規則 3).
   - 判定不改程式者: `buildBaseline` 之 `order` 為 `'0x10'` 等字樣(規格字面且 h1 凍結,R-BASELINE-01 規則 5);`digestRow` 收類別實例(同上,只改 README 與 JSDoc 之敘述).
 
+- 2026-12-29 so1838(晚於 1.1.98;版本與 `script.txt` 未動): 外審 8 條與併入之待辦.逐條之 Before、Now、What to do 見 README〈Breaking changes〉最前一節.
+  - `{}` 為沒有數據,不加稽核欄位、不補主鍵、不寫入;`[{}]` 為一列資料,補主鍵與稽核欄位並回報主鍵(R-ID-01 規則 3).
+  - 執行中註冊之擴充函數不套用於同一次呼叫之任何階段(R-HOOK-01 規則 3).
+  - mix 之 del 含 `null`、`undefined` 者回逐筆失敗之訊息,diff 照常執行(R-PERITEM-01 規則 7).
+  - 帶主鍵而不是一般物件之刪除列、`guardWrite` 之 `contract` 改為先取快照(R-SNAP-01 規則 4、4b).
+  - 新增之診斷標籤: `genTestData catch`、實例之 `backup catch`、`recover catch`(R-DB-01 規則 1、R-DIAG-01 規則 1).
+  - 新增 `opt.ormOpt`(R-ORMOPT-01).
+  - 內部檔 `getSettings`: 欄位無效者拋 `invalid st.<欄位名>`(原一律成為 `failed to read settings file`);`dbIP` 為 IPv6 位址者加方括號組入網址;帳號或密碼含孤立代理字元者為欄位無效.
+  - 判定不改程式者: `opt.debug` 之提示交 `funLog` 之引數(wsemi 之共用輸出,全庫一致),只改 README 與 JSDoc.
+
 ## 其他已知限制
 
 - insert(含 mix 之 add 與 recover)為主鍵已存在即略過之冪等新增,回傳之 id 含被略過者.
 - mix 非交易: 逐筆失敗或後段步驟整批失敗而 reject 時,前段步驟已寫入.
 - procOrm 之訊息不回顯呼叫端提供之 woName、mode、主鍵與資料值(2026-12-24 so1533 起;原回顯前三者),只含位置與固定文字;工具路徑(recover、genTestData)之 Error 含表名與 ORM 回傳原文(憑證已遮罩),為伺服器端使用.
 - 回報之 id 為本套件依輸入(含補值與 R-ID-02 之轉型)所得之預測,非後端之寫入結果(規格 T2 之回傳不含主鍵);後端比對規則較寬者(w-orm-mdb 之 Jet 不分大小寫、忽略尾端空白),insert 略過或 save 命中之對象可能與回報不同.
-- 本套件以 id 為主鍵: getWoItems 只傳 url、db、cl,無從指定 `opt.pk`;主鍵欄非 id 之後端(w-orm-postgresql 預設 time)之回報 id 不具主鍵意義.
+- 本套件以 id 為主鍵: 主鍵欄預設不是 id 之後端(w-orm-postgresql 預設 time)須以 `opt.ormOpt` 給 `{ pk: 'id' }`(R-ORMOPT-01),否則回報之 id 不具主鍵意義.
 - schema 須與後端一致: lmdb、lowdb、level、mongodb 之資料表 id 須為字串型 pk 或不標型別;標為整數型或非 pk 者本套件不補值、不轉型,由後端自行產生主鍵,回報與實際不同.整數主鍵欄(reladb、mdb)須於 schema 標型別,否則數字會被轉為字串.
 - mix 之回報為各步驟所處理之列之 id(add、del、diff 依序串接),不分是否命中.
 

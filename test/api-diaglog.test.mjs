@@ -199,7 +199,7 @@ describe('診斷輸出之行程標準輸出(真w-orm-lowdb, 子行程; R-DIAG-01
     //工具路徑與建構之契約: 各情形之拋錯訊息為固定句型(不含呼叫端傳入之值), 不因診斷選項而變
     let CONTRACT_TOOLS = {
         settingsMissing: { reject: 'failed to read settings file' },
-        settingsBad: { reject: 'failed to read settings file' },
+        settingsBad: { reject: 'invalid st.dbUsername' },
         dsInvalid: { reject: 'invalid ds' },
         urlInvalid: { reject: 'invalid url' },
         recoverFp: { reject: 'fp is not exist' },
@@ -215,7 +215,7 @@ describe('診斷輸出之行程標準輸出(真w-orm-lowdb, 子行程; R-DIAG-01
         let all = r.stdout + r.stderr
         assert.ok(!all.includes(SECRET), `行程輸出含使用者識別:\n${all}`)
         assert.ok(!all.includes(PASS), `行程輸出含密碼:\n${all}`)
-        for (let line of ['getSettings catch { errType: \'Error\', errCode: \'ENOENT\' }', 'st { keys: [ \'dbType\', \'dbPassword\' ], nOther: 1 }', 'getSettings catch { errType: \'Error\' }', 'ds { type: \'string\' }', 'url { type: \'object\' }', 'fp { type: \'string\' }', 'woItems { type: \'string\' }', 'recover catch { errType: \'Error\' }', 'backup catch { errType: \'Error\' }', 'tests.funTest and save { n: 1 }']) {
+        for (let line of ['getSettings catch { errType: \'Error\', errCode: \'ENOENT\' }', 'st { keys: [ \'dbType\', \'dbPassword\' ], nOther: 1 }', 'ds { type: \'string\' }', 'url { type: \'object\' }', 'fp { type: \'string\' }', 'woItems { type: \'string\' }', 'recover catch { errType: \'Error\' }', 'backup catch { errType: \'Error\' }', 'tests.funTest and save { n: 1 }']) {
             assert.ok(r.stdout.split(/\r?\n/).includes(line), `${line}\n${r.stdout}`)
         }
         assert.strict.deepEqual({ ...r.out, funs: undefined }, { ...CONTRACT_TOOLS, funs: undefined })
@@ -241,7 +241,7 @@ describe('診斷輸出之行程標準輸出(真w-orm-lowdb, 子行程; R-DIAG-01
         let r = runChild('fun', 'tools')
         assert.strict.equal(r.status, 0, r.stderr)
         assert.strict.equal(r.stdout + r.stderr, '', r.stdout + r.stderr)
-        assert.strict.deepEqual(r.out.funs.map((v) => v[0]), ['getSettings catch', 'st', 'getSettings catch', 'ds', 'url', 'fp', 'recover catch', 'woItems', 'recover catch', 'woItems', 'backup catch', 'tests.funTest and save'])
+        assert.strict.deepEqual(r.out.funs.map((v) => v[0]), ['getSettings catch', 'st', 'ds', 'url', 'fp', 'recover catch', 'woItems', 'recover catch', 'woItems', 'backup catch', 'tests.funTest and save'])
         let byLabel = (lb) => r.out.funs.find((v) => v[0] === lb)
         assert.strict.equal(byLabel('st')[2].dbPassword, '***')
         assert.deepStrictEqual(byLabel('url')[2], { password: '***', user: SECRET })

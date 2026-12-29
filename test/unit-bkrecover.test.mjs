@@ -599,6 +599,68 @@ describe('還原中途失敗一律列出失敗之表與已寫入之表(R-DB-01�
         assert.ok(!detail.stack.includes(PW))
     })
 
+    it('BR50 實例之recover於insert與createStorage失敗: 各輸出一則recover catch(類別與代碼, 不含列之內容), 錯誤原樣轉出; getDb.recover仍恰一則', async function() {
+        let fp = write('inst-diag.json', bkOf([1, 1, 1]))
+        let diags = []
+        let funLog = (...a) => diags.push(a)
+        let so = WServOrm({ t1: { keys: ['id'] } }, function() {}, './unused', 'db', { funLog })
+        let count = () => diags.filter((v) => v[0] === 'recover catch').length
+        for (let step of ['insert', 'createStorage']) {
+            let plan = () => mkThree([], { t2: { [step]: () => Promise.reject(Object.assign(new Error('E raw'), { code: 'ECONNRESET' })) } })
+            diags.length = 0
+            let err = await getReject(so.recover(fp, plan(), null, true))
+            assert.equal(err.message, `${HEADS[step]} table[t2]: E raw; tables already written: t1`)
+            assert.deepEqual(diags.map((v) => v[0]).filter((v) => /catch|fail|invalid/.test(v)), ['recover catch'], step)
+            let [label, safe, detail] = diags[diags.length - 1]
+            assert.deepEqual([label, safe], ['recover catch', { errType: 'Error', errCode: 'ECONNRESET' }])
+            assert.equal(detail.message, err.message)
+            diags.length = 0
+            await getReject(RUNS.getDb(plan(), fp, funLog))
+            assert.equal(count(), 1, step)
+        }
+        diags.length = 0
+        await so.recover(fp, mkThree([]), null, true)
+        assert.equal(count(), 0)
+    })
+
+    it('BR52 實例之backup、recover之各種失敗皆恰輸出一則診斷: 已有專屬標籤者不另輸出recover catch', async function() {
+        let fp = write('inst-once.json', bkOf([1, 1, 1]))
+        let fpBad = write('inst-once-bad.json', '[]')
+        let diags = []
+        let so = WServOrm({ t1: { keys: ['id'] } }, function() {}, './unused', 'db', { funLog: (...a) => diags.push(a) })
+        let boom = () => {
+            throw new Error('E gen')
+        }
+        let cases = [
+            [() => so.recover(path.join(fd, 'none.json'), mkThree([])), 'fp', 'fp is not exist'],
+            [() => so.recover(fp, null), 'woItems', 'invalid woItems'],
+            [() => so.recover(fp, mkThree([]), 'x'), 'invalid genModels', 'invalid genModels: must be a function'],
+            [() => so.recover(fp, mkThree([]), null, 'x'), 'invalid needCreateStorage', 'invalid needCreateStorage: must be a boolean'],
+            [() => so.recover(fpBad, mkThree([])), 'recover catch', 'invalid backup data, need a non-empty array'],
+            [() => so.recover(fp, mkThree([]), boom), 'recover catch', 'E gen'],
+            [() => so.recover(fp, mkThree([], { t1: { insert: async () => ({ ok: 0 }) } })), 't1.insert fail', 'failed to recover data into table[t1]: {"ok":0}'],
+            [() => so.backup({}), 'woItems', 'invalid woItems'],
+            [() => so.backup({ t1: { select: async () => 'x' } }), 'backup catch', 'invalid rows of backup, select of table[t1] needs to resolve an array'],
+        ]
+        for (let [k, [fn, label, msg]] of cases.entries()) {
+            diags.length = 0
+            let err = await getReject(fn())
+            assert.equal(err.message, msg, String(k))
+            assert.deepEqual(diags.map((v) => v[0]).filter((v) => !v.endsWith('...')), [label], String(k))
+        }
+    })
+
+    it('BR51 實例之backup失敗: 輸出一則backup catch, 錯誤原樣轉出; 成功者沒有', async function() {
+        let diags = []
+        let so = WServOrm({ t1: { keys: ['id'] } }, function() {}, './unused', 'db', { funLog: (...a) => diags.push(a) })
+        let raw = Object.assign(new Error('E raw'), { code: 'ECONNRESET' })
+        assert.ok(await getReject(so.backup({ t1: { select: async () => Promise.reject(raw) } })) === raw)
+        assert.deepEqual(diags.filter((v) => /catch/.test(v[0])).map((v) => v.slice(0, 2)), [['backup catch', { errType: 'Error', errCode: 'ECONNRESET' }]])
+        diags.length = 0
+        assert.deepEqual(await so.backup({ t1: { select: async () => [] } }), [{ name: 't1', data: [] }])
+        assert.deepEqual(diags.filter((v) => /catch/.test(v[0])), [])
+    })
+
     it('BR46 訊息為空之連線錯誤(localhost之各位址皆連不上: code為ECONNREFUSED, 原因在errors)於insert與createStorage: 訊息列出各項原因且憑證已遮罩; errors亦無訊息者列出code', async function() {
         let fp = write('agg.json', bkOf([1, 1, 1]))
         let mkE = (msgs) => Object.assign(new AggregateError(msgs.map((v) => new Error(v)), ''), { code: 'ECONNREFUSED' })
