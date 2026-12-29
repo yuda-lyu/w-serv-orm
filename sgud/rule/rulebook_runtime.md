@@ -137,16 +137,16 @@
 ## R-SNAP-01 檢查之值即使用之值: 呼叫端之物件於等候之前取快照,各值只讀一次
 
 - 狀態: 已套(2026-12-28 so1727;晚於 1.1.97;2026-12-29 so1838 補刪除之列與契約,晚於 1.1.98).
-- 單一擁有者: `src/WServOrm.mjs` getOrmOpt、snapArr、snapBaseline、snapContract、getTabsLock 與建構時之 optProc;`src/getMapOrm.mjs` snapRowsDel(刪除之列)與 adjustData(寫入之列,深複製);`src/getProc.mjs` procOrm 之 optOrm、inputOut;`src/checkOptRemoved.mjs` checkOptRemoved.
+- 單一擁有者: `src/WServOrm.mjs` getOrmOpt、snapArr、snapBaseline、readContract、getTabsLock 與建構時之 optProc;`src/getMapOrm.mjs` snapRowsDel(刪除之列)與 adjustData(寫入之列,深複製);`src/getProc.mjs` procOrm 之 optOrm、inputOut;`src/checkOptRemoved.mjs` checkOptRemoved.
 - 規則:
   1. 檢查呼叫端之物件之後,若須等候(`await`)才使用,使用者一律為等候之前所取之快照;其後呼叫端改動所傳之物件,不影響該次之檢查、寫入與刪除.
   2. 檢查與使用之間沒有等候者,同一個值只讀取一次(存取器與 Proxy 每次讀取可回不同值),不得先讀來檢查、再讀來使用.
   3. 選項(`opt`)之各鍵於建構時由 wsemi `getOptReader` 各讀一次(跨套件規格〈輸入參數之檢測機制〉V11).WServOrm 交 getProc 者為讀取器之快照組成之新物件,不含已移除之三鍵: 建立資料表 ORM 之後不再讀取 `opt`,不因其值改變而於建構中途拋錯(拋錯時已開啟之 ORM 沒有實例可關閉).讀取拋錯之鍵以三鍵皆不接受之值(`NaN`)代之,使 getProc 照舊取預設並提示.
   4. 快照不改變 ORM 之處置: 刪除之列為一般物件(標籤為 `[object Object]`)者,沿用原型、以描述子複製自有屬性(含 Symbol 鍵與不可列舉者),不執行存取器;**其他物件(`Date`、`Error`、Map、陣列等)而讀得到主鍵(`getRowId`,與檢查同一判準)者只取主鍵**(2026-12-29 so1838),因其內部資料無從以屬性複製(以原型加描述子複製者,後端深複製時拋錯),陣列仍為陣列,因後端對其處置與一般物件不同;讀不到主鍵者、函數、原始值原樣交後端逐筆處置.
-  4b. **`contract` 先取快照再檢查**(2026-12-29 so1838): 檢查與比對用同一份,各鍵只讀一次;無效者於取鎖之前以 `checkContract` 之原訊息 reject.快照沿用原型並保留不可列舉與 Symbol 鍵,使「不是一般物件」「未知鍵」之判定與直接檢查原物件相同;標籤不是 `[object Object]` 者快照為 `null`.原先檢查再取快照,以存取器提供之欄位可能以未檢查之值比對.
+  4b. **`contract` 先取快照再檢查**(2026-12-29 so1838): 檢查與比對用同一份,各鍵只讀一次;無效者於取鎖之前以 `checkContract` 之原訊息 reject.快照沿用原型並保留不可列舉與 Symbol 鍵,使「不是一般物件」「未知鍵」之判定與直接檢查原物件相同;標籤不是 `[object Object]` 者快照為 `null`.各鍵於 `checkContract` 取用時才讀取並記下(2026-12-29):不是一般物件或有未知鍵者拒收時不執行其存取器,不得改為建立快照時即讀取全部鍵.原先檢查再取快照,以存取器提供之欄位可能以未檢查之值比對.
   5. 快照不得使不合格之大輸入變貴: 陣列遇空洞即止並留一個 `undefined`(其後必被拒收),不逐格走訪稀疏巨陣列.
 - 依據: 兩件外審(so1727);跨套件規格〈輸入參數之檢測機制〉V11、〈多人同時編輯之寫入契約〉(比對所用之基準須為客戶端送出者).
-- 盤點指令: Grep `src/` 搜 `snapArr\(|snapBaseline\(|snapContract\(|snapRowsDel\(|optOrm|inputOut`(快照站);另搜 `\bawait\b`(等候點),逐一看其後是否仍讀取呼叫端傳入之物件.
+- 盤點指令: Grep `src/` 搜 `snapArr\(|snapBaseline\(|readContract\(|snapRowsDel\(|optOrm|inputOut`(快照站);另搜 `\bawait\b`(等候點),逐一看其後是否仍讀取呼叫端傳入之物件.
 - 站點全集與判準(2026-12-28;凡等候之前檢查、等候之後使用者):
 
   | 站點 | 等候 | 處置 |

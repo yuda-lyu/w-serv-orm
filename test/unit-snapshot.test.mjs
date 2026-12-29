@@ -474,6 +474,13 @@ describe('R-SNAP-01 檢查之值即使用之值', function() {
                 }
             }
             let hide = (k) => Object.defineProperty({ ...CG }, k, { value: 1, enumerable: false })
+            //toss, 該鍵為讀取即拋錯之存取器: 拒收者不執行之
+            let toss = (o, k) => Object.defineProperty(o, k, {
+                enumerable: true,
+                get: () => {
+                    throw new Error('read')
+                },
+            })
             let notObj = 'invalid contract: need an object'
             let badKey = 'invalid contract: unsupported key'
             let cases = [
@@ -489,6 +496,9 @@ describe('R-SNAP-01 檢查之值即使用之值', function() {
                 [{ ...CG, orderkey: 'order' }, badKey],
                 [hide('orderkey'), badKey],
                 [hide(Symbol('s')), badKey],
+                [toss({ ...CG }, 'extra'), badKey],
+                [toss({ ...CG }, Symbol('s')), badKey],
+                [toss(new Ct(), 'fields'), notObj],
             ]
             let { so } = mkMem([])
             await so.withTabLocks(['a'], async () => { //他人持有該表之鎖: 於取鎖之前拒收者不必等候
