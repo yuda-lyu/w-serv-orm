@@ -289,14 +289,14 @@ describe('選項之讀法: 無效取預設, opt.debug為true時提示', function
         assert.deepEqual([r1, r2, r3].map((v) => v.logs.map((a) => a[0])), [['t.funTestAndSave'], ['t.funTest and save'], []])
     })
 
-    it('OP19 讀取拋錯之選項取預設並於opt.debug為true時各提示一次, 建構成功(子行程: 提示以整個行程去重)', function() {
-        //R-SNAP-01 規則3: WServOrm交getProc者為快照組成之新物件, 讀取拋錯之鍵仍須由getProc提示
+    it('OP19 讀取拋錯之選項取預設並於opt.debug為true時各提示一次而原因為unreadable, 建構成功(子行程: 提示以整個行程去重)', function() {
+        //R-SNAP-01 規則3: WServOrm交getProc者為快照組成之新物件, 讀取拋錯之鍵仍須由getProc提示, 原因與值無效者不同
         let url = pathToFileURL(path.resolve('./src/WServOrm.mjs')).href
         let code = `
             import WServOrm from '${url}'
             let got = []
             let bad = { enumerable: true, get: () => { throw new Error('MARK') } }
-            let opt = Object.defineProperties({ debug: true, funLog: (msg) => got.push(msg) }, { checkTimeoutMs: bad, lockWaitMs: bad })
+            let opt = Object.defineProperties({ debug: true, funLog: (msg, info) => got.push(info.reason + ' ' + msg) }, { checkTimeoutMs: bad, lockWaitMs: bad })
             let r = WServOrm({ t: { keys: ['id'] } }, function() {}, 'u', 'd', opt)
             WServOrm({ t: { keys: ['id'] } }, function() {}, 'u', 'd', Object.defineProperties({}, { funLog: bad, debug: bad }))
             process.stdout.write(JSON.stringify([typeof r.procOrm, got.sort()]))
@@ -304,9 +304,22 @@ describe('選項之讀法: 無效取預設, opt.debug為true時提示', function
         let r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', windowsHide: true, timeout: 30000 })
         assert.equal(r.status, 0, r.stderr)
         assert.deepEqual(JSON.parse(r.stdout), ['function', [
-            '[w-serv-orm WServOrm] invalid opt.lockWaitMs: must be an integer from 1 to 2147483647, using default 600000',
-            '[w-serv-orm getProc] invalid opt.checkTimeoutMs: must be an integer from 1 to 2147483647, using default 10000',
+            'unreadable [w-serv-orm WServOrm] invalid opt.lockWaitMs: must be an integer from 1 to 2147483647, using default 600000',
+            'unreadable [w-serv-orm getProc] invalid opt.checkTimeoutMs: must be an integer from 1 to 2147483647, using default 10000',
         ]])
+    })
+
+    it('OP20 值無效之選項經WServOrm提示之原因為invalid(子行程: 提示以整個行程去重)', function() {
+        let url = pathToFileURL(path.resolve('./src/WServOrm.mjs')).href
+        let code = `
+            import WServOrm from '${url}'
+            let got = []
+            WServOrm({ t: { keys: ['id'] } }, function() {}, 'u', 'd', { debug: true, funLog: (msg, info) => got.push([info.key, info.reason]), checkTimeoutMs: NaN, lockWaitMs: 'x' })
+            process.stdout.write(JSON.stringify(got.sort()))
+        `
+        let r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', windowsHide: true, timeout: 30000 })
+        assert.equal(r.status, 0, r.stderr)
+        assert.deepEqual(JSON.parse(r.stdout), [['checkTimeoutMs', 'invalid'], ['lockWaitMs', 'invalid']])
     })
 
 })

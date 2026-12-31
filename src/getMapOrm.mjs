@@ -890,6 +890,23 @@ function copyRowWithId(v, id) {
 }
 
 
+function isObjRow(v) {
+    //刪除之列是否為一般物件(含類別實例), 結果同isobj而不執行使用端之標籤存取器(R-SNAP-01 規則4): 列之標籤(Symbol.toStringTag)取自原型鏈上第一個有該屬性者, 以描述子找出, 為存取器者不算一般物件
+    //標籤為資料屬性或沒有者, isobj讀取標籤時不執行使用端程式; 原型鏈上之Proxy逾MAX_CHAIN個者不算(其陷阱可無止盡給出新的原型)
+    let n = 0
+    for (let x = v; x !== null; x = Object.getPrototypeOf(x)) {
+        if (types.isProxy(x) && n++ >= MAX_CHAIN) {
+            return false
+        }
+        let d = Object.getOwnPropertyDescriptor(x, Symbol.toStringTag)
+        if (d !== undefined) {
+            return !isAcc(d) && isobj(v)
+        }
+    }
+    return isobj(v)
+}
+
+
 function snapRowsDel(rows) {
     //刪除之列之快照(R-SNAP-01), 於任何等候之前取得: 其後呼叫端改動陣列或列之主鍵, 刪除者仍恰為已檢查之列(寫入之列由adjustData深複製, 不經此)
     //一般物件之列為新物件: 沿用原型, 自有屬性(含Symbol鍵與不可列舉者)以描述子複製而不執行存取器
@@ -897,7 +914,7 @@ function snapRowsDel(rows) {
     //其餘(讀不到主鍵者、函數、原始值)原樣交後端逐筆處置
     let one = !isArr(rows)
     let rs = map(one ? [rows] : rows, (v) => {
-        if (typeof v === 'object' && isobj(v)) {
+        if (typeof v === 'object' && v !== null && isObjRow(v)) {
             return Object.create(Object.getPrototypeOf(v), Object.getOwnPropertyDescriptors(v))
         }
         let id = getRowId(v)
@@ -916,7 +933,7 @@ function castIdRows(rows) {
     let one = !isArr(rows)
     let rs = map(one ? [rows] : rows, (v) => {
         let id = getRowId(v) //只讀自有可列舉之資料屬性, 不執行getter, 與adjustData之mapOwn所見一致
-        if (isIdNumFinite(id) && isobj(v)) {
+        if (isIdNumFinite(id) && isObjRow(v)) {
             return copyRowWithId(v, castIdValue(id))
         }
         return v
@@ -1433,6 +1450,11 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
             return Promise.reject(errBatch)
         }
 
+        //snapRowsDel, 存在檢查須等候, 檢查者與刪除者用同一份; 於castIdRows之前, 使不是一般物件之列之主鍵同樣轉型(與mix之del同序)
+        if (optProc.mustExist) {
+            input = snapRowsDel(input)
+        }
+
         //castIdRows, 主鍵之有限數字轉為字串, 寫於複本(R-ID-02); 刪除不經clearXSS(R-XSS-01)
         if (idCast) {
             input = castIdRows(input)
@@ -1441,9 +1463,6 @@ async function execMapOrm(ds, woItems, userId, woName, mode, input, opt, diag) {
         //exist, 刪除回報未命中(opt.mustExist, R-ONLYMOD-01): 刪除之前檢查全部列皆存在, 任一列不存在(含無主鍵之列)即整批reject 'rowNotFound'而不刪除任何一筆
         //檢查與刪除非原子, 呼叫端須已持有該表之表鎖(withTabLocks、guardWrite)
         if (optProc.mustExist) {
-
-            //snapRowsDel, 存在檢查須等候, 檢查者與刪除者用同一份
-            input = snapRowsDel(input)
 
             //check, 同批重複主鍵整批拒絕, 訊息列其位置而不回顯主鍵(同R-MIX-01)
             let failsDup = getItemsDupId(input)

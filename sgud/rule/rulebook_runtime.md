@@ -136,17 +136,25 @@
 
 ## R-SNAP-01 檢查之值即使用之值: 呼叫端之物件於等候之前取快照,各值只讀一次
 
-- 狀態: 已套(2026-12-28 so1727;晚於 1.1.97;2026-12-29 so1838 補刪除之列與契約,晚於 1.1.98).
-- 單一擁有者: `src/WServOrm.mjs` getOrmOpt、snapArr、snapBaseline、readContract、getTabsLock 與建構時之 optProc;`src/getMapOrm.mjs` snapRowsDel(刪除之列)與 adjustData(寫入之列,深複製);`src/getProc.mjs` procOrm 之 optOrm、inputOut;`src/checkOptRemoved.mjs` checkOptRemoved.
+- 狀態: 已套(2026-12-28 so1727;晚於 1.1.97;2026-12-29 so1838 補刪除之列與契約,晚於 1.1.98;2026-12-31 fg1950 補標籤存取器與讀取拋錯之選項,晚於 1.1.100).
+- 單一擁有者: `src/WServOrm.mjs` getOrmOpt、snapArr、snapBaseline、readContract(其判定為 isContractObj)、getTabsLock 與建構時之 optProc;`src/getMapOrm.mjs` snapRowsDel(刪除之列;其判定為 isObjRow)與 adjustData(寫入之列,深複製);`src/getProc.mjs` procOrm 之 optOrm、inputOut;`src/checkOptRemoved.mjs` checkOptRemoved.
 - 規則:
   1. 檢查呼叫端之物件之後,若須等候(`await`)才使用,使用者一律為等候之前所取之快照;其後呼叫端改動所傳之物件,不影響該次之檢查、寫入與刪除.
   2. 檢查與使用之間沒有等候者,同一個值只讀取一次(存取器與 Proxy 每次讀取可回不同值),不得先讀來檢查、再讀來使用.
-  3. 選項(`opt`)之各鍵於建構時由 wsemi `getOptReader` 各讀一次(跨套件規格〈輸入參數之檢測機制〉V11).WServOrm 交 getProc 者為讀取器之快照組成之新物件,不含已移除之三鍵: 建立資料表 ORM 之後不再讀取 `opt`,不因其值改變而於建構中途拋錯(拋錯時已開啟之 ORM 沒有實例可關閉).讀取拋錯之鍵以三鍵皆不接受之值(`NaN`)代之,使 getProc 照舊取預設並提示.
-  4. 快照不改變 ORM 之處置: 刪除之列為一般物件(標籤為 `[object Object]`)者,沿用原型、以描述子複製自有屬性(含 Symbol 鍵與不可列舉者),不執行存取器;**其他物件(`Date`、`Error`、Map、陣列等)而讀得到主鍵(`getRowId`,與檢查同一判準)者只取主鍵**(2026-12-29 so1838),因其內部資料無從以屬性複製(以原型加描述子複製者,後端深複製時拋錯),陣列仍為陣列,因後端對其處置與一般物件不同;讀不到主鍵者、函數、原始值原樣交後端逐筆處置.
-  4b. **`contract` 先取快照再檢查**(2026-12-29 so1838): 檢查與比對用同一份,各鍵只讀一次;無效者於取鎖之前以 `checkContract` 之原訊息 reject.快照沿用原型並保留不可列舉與 Symbol 鍵,使「不是一般物件」「未知鍵」之判定與直接檢查原物件相同;標籤不是 `[object Object]` 者快照為 `null`.各鍵於 `checkContract` 取用時才讀取並記下(2026-12-29):不是一般物件或有未知鍵者拒收時不執行其存取器,不得改為建立快照時即讀取全部鍵.原先檢查再取快照,以存取器提供之欄位可能以未檢查之值比對.
+  3. 選項(`opt`)之各鍵於建構時由 wsemi `getOptReader` 各讀一次(跨套件規格〈輸入參數之檢測機制〉V11).WServOrm 交 getProc 者為讀取器之快照組成之新物件,不含已移除之三鍵: 建立資料表 ORM 之後不再讀取 `opt`,不因其值改變而於建構中途拋錯(拋錯時已開啟之 ORM 沒有實例可關閉).讀取拋錯之鍵以「讀取即拋錯之屬性」交出,使 getProc 取預設,且 `opt.debug` 之提示原因為 `unreadable`;不得以 `NaN` 等值代替,否則原因成為 `invalid`(2026-12-31).
+  4. 快照不改變 ORM 之處置: 刪除之列為一般物件(`isObjRow`: 標籤為 `[object Object]`,見下)者,沿用原型、以描述子複製自有屬性(含 Symbol 鍵與不可列舉者),不執行存取器;**其他物件(`Date`、`Error`、Map、陣列等)而讀得到主鍵(`getRowId`,與檢查同一判準)者只取主鍵**(2026-12-29 so1838),因其內部資料無從以屬性複製(以原型加描述子複製者,後端深複製時拋錯),陣列仍為陣列,因後端對其處置與一般物件不同;讀不到主鍵者、函數、原始值原樣交後端逐筆處置.
+  4 續. **不執行使用端之標籤存取器**(2026-12-31): 列之標籤(`Symbol.toStringTag`)取自原型鏈上第一個有該屬性者,先以描述子找出;為存取器者不讀,視為不是一般物件(只取主鍵),為資料屬性或沒有者才以 `isobj` 判定(此時讀取標籤不執行使用端程式).castIdRows 用同一判定,故未帶 `mustExist` 之 `del` 於交 ORM 之前亦不執行.原型鏈上之 Proxy 逾 `MAX_CHAIN` 個者視為不是一般物件(其陷阱可無止盡給出新的原型).
+  4 再續. **先 `snapRowsDel` 後 `castIdRows`**(2026-12-31): 帶 `mustExist` 之 `del` 與 `mix` 之 `del` 同序,使不是一般物件之列(`Date` 等)之有限數字主鍵同樣轉為字串(R-ID-02),兩個入口送出者相同.
+  4b. **`contract` 先取快照再檢查**(2026-12-29 so1838): 檢查與比對用同一份,各鍵只讀一次;無效者於取鎖之前以 `checkContract` 之原訊息 reject.快照沿用原型並保留不可列舉與 Symbol 鍵,使「不是一般物件」「未知鍵」之判定與直接檢查原物件相同;不是一般物件者(`isContractObj`)快照為 `null`.**判定不執行標籤之存取器**(2026-12-31): 以原型與描述子判定——原型鏈逾一層者、原型之標籤為存取器者不是一般物件;自有之標籤為存取器者以未知鍵拒收(快照中該鍵只留鍵名而不給值,因 `checkContract` 先讀標籤才列鍵名);標籤為資料屬性或沒有者,仍以標籤分辨 `Date`、陣列、`arguments` 等,收拒同 `checkContract` 直接判定.`src/baseline.mjs` 之 `isPlainObj` 為 h1 凍結之收拒(R-BASELINE-01,V00～V08),不改.各鍵於 `checkContract` 取用時才讀取並記下(2026-12-29):不是一般物件或有未知鍵者拒收時不執行其存取器,不得改為建立快照時即讀取全部鍵.原先檢查再取快照,以存取器提供之欄位可能以未檢查之值比對.
   5. 快照不得使不合格之大輸入變貴: 陣列遇空洞即止並留一個 `undefined`(其後必被拒收),不逐格走訪稀疏巨陣列.
 - 依據: 兩件外審(so1727);跨套件規格〈輸入參數之檢測機制〉V11、〈多人同時編輯之寫入契約〉(比對所用之基準須為客戶端送出者).
 - 盤點指令: Grep `src/` 搜 `snapArr\(|snapBaseline\(|readContract\(|snapRowsDel\(|optOrm|inputOut`(快照站);另搜 `\bawait\b`(等候點),逐一看其後是否仍讀取呼叫端傳入之物件.
+- 盤點: 讀取型別標籤之處(2026-12-31;Grep `src/` 搜 `isobj\(|isarr\(|Object\.prototype\.toString`):
+  - `getMapOrm.mjs` 之 isPlainObj、getKindFind、getItemsNotObj 與 execMapOrm 之 `mix` 輸入: 皆先以 `isCleanChain`(或 isIrregularRow)排除有標籤者,不執行存取器: 符合.
+  - `getMapOrm.mjs` 之 isObjRow(刪除之列)、`WServOrm.mjs` 之 isContractObj(契約): 先以描述子排除標籤為存取器者: 符合.
+  - `getMapOrm.mjs` 之 getReasonBadKey 於寫入列(非 strict): 列內巢狀值之標籤於檢查當下讀取一次: 刻意不改(維持寫入列之原判準,屬檢查期間之讀取;列本身有標籤者已先拒收).
+  - 單獨之 `del` 未帶 `mustExist` 而給單一列(不在陣列內)者: 刪除之後以 w-data-collector 之 getItemsFail 核對,其以 `iseobj`、`isarr` 判定原物件有無數據,標籤之存取器執行 1 至 2 次: 刻意不改(已在刪除之後,存取器拋錯者亦不影響刪除與回傳;帶 `mustExist` 者為複本,陣列者不判定各列,皆為 0 次).
+  - `baseline.mjs` 之 tagOf: 刻意不改(零依賴同構、h1 凍結;使用端直接呼叫純函數時標籤 getter 之拋錯原樣拋出,V06).
 - 站點全集與判準(2026-12-28;凡等候之前檢查、等候之後使用者):
 
   | 站點 | 等候 | 處置 |
@@ -166,7 +174,7 @@
   | execMapOrm 之 select、delAll、單獨之 `del`(未帶 `mustExist`) | 無 | 不適用: 檢查後立即交 ORM |
   | getDb、getDbBackupAndRecover、genTestData 之 `woItems`、`ds` | 逐表寫入 | 刻意不套: 部署者之程式設定,非每次呼叫之輸入;備份內容由檔案讀得,為本套件自有 |
 
-- 測試: `test/unit-snapshot.test.mjs` SN01-SN20(SN17、SN18 為不是一般物件之刪除列,SN19、SN20 為 `contract`;不起子行程,使變異檢查可用單一行程模式);`test/unit-options.test.mjs` OP19(讀取拋錯之選項照舊提示,子行程);`test/unit-objcopy.test.mjs` S01(mix 之 `del` 交 ORM 者為內容相同之快照).
+- 測試: `test/unit-snapshot.test.mjs` SN01-SN25(SN17、SN18、SN22～SN24 為不是一般物件或帶標籤之刪除列,SN19～SN21、SN25 為 `contract`;SN19 只驗有效契約之讀取次數,拒收者不執行存取器由 SN20、SN25 驗;不起子行程,使變異檢查可用單一行程模式);`test/unit-options.test.mjs` OP19、OP20(讀取拋錯與值無效之選項之提示與原因,子行程);`test/unit-objcopy.test.mjs` S01(mix 之 `del` 交 ORM 者為內容相同之快照).
 - 已知限制: 刪除之列讀不到主鍵者(主鍵為繼承、不可列舉或存取器)與函數不取快照,其主鍵由後端自行判讀;帶 `mustExist` 者此等列視為不存在而整批拒絕,`mix` 之此等列於列檢查已拒絕(函數除外).檢查函數執行期間呼叫端改動 `input` 者,寫入者為改動後而通過列檢查之內容;檢查函數以 `input` 之內容判斷放行者,呼叫端須自行保持 `input` 不變,或於檢查函數、前處理內另行確認.
 
 ## R-ORMOPT-01 後端之其他選項經 `opt.ormOpt` 轉傳: 只檢查容器,`url`、`db`、`cl` 不得被覆寫

@@ -7,7 +7,7 @@ import assert from 'assert'
 //盤點方式: 逐行去除註解後, 以正則取出「.方法(」之呼叫, 依(檔, 方法)計次; 計次而非行號, 避免無關修改使行號位移而誤報
 let METHODS = ['select', 'selectByPk', 'selectAll', 'insert', 'insertBulk', 'save', 'del', 'delAll', 'selectGfs', 'selectByPkGfs', 'insertGfs', 'delGfs', 'delAllGfs', 'createStorage', 'close', 'backup', 'recover', 'funTest', 'funTestAndSave']
 
-//已歸類之站點(檔 -> 方法 -> 呼叫次數), 判定見 sgud/rule/rulebook_error-input.md R-ORM-RESULT-01 之站點表
+//已歸類之站點(檔 -> 方法 -> 呼叫次數), 判定見 sgud/rule/rulebook_ormresult.md R-ORM-RESULT-01 之站點表
 let EXPECT = {
     'genTestData.mjs': { funTestAndSave: 1, funTest: 1, save: 1 },
     'getDb.mjs': { backup: 1, recover: 1 },
@@ -53,9 +53,9 @@ describe('ORM呼叫站點盤點', function() {
     })
 
     it('O04 以Object.defineProperty建立屬性之站點同已歸類之表: 只為建立一個自有欄位者用wsemi之setOwnKey', function() {
-        //R-INPUT-01 規則5: baseline(零相依)、getMapOrm(原型上可能有setter之列、複製描述子、診斷快照)、WServOrm(沿用原型之契約快照)為刻意不換
+        //R-INPUT-01 規則5: baseline(零相依)、getMapOrm(原型上可能有setter之列、複製描述子、診斷快照)、WServOrm(沿用原型之契約快照、讀取即拋錯之選項屬性)為刻意不換
         let got = scan(/Object\.(defineProperty)\(/g)
-        assert.strict.deepEqual(got, { 'WServOrm.mjs': { defineProperty: 1 }, 'baseline.mjs': { defineProperty: 1 }, 'getMapOrm.mjs': { defineProperty: 4 } })
+        assert.strict.deepEqual(got, { 'WServOrm.mjs': { defineProperty: 2 }, 'baseline.mjs': { defineProperty: 1 }, 'getMapOrm.mjs': { defineProperty: 4 } })
     })
 
     it('O03 ORM建構僅getWoItems一處', function() {

@@ -36,7 +36,7 @@
   1. 適用: isIdCast 為真,即 ds 有該表且 isPkIdString 為真(見 R-ID-01 規則 1).ds 無該表者不適用,select、del 照舊原樣交 ORM 而不拋錯.主鍵欄為整數型等(isPkIdString 為假)者一律不轉型、不補值.
   2. 主鍵值為有限數字(`typeof v === 'number' && Number.isFinite(v)`;不用 wsemi isnum,因其對數字字串與 Infinity 亦為 true)者,以 `String(v)` 取代:
      - 寫入: insert、save(陣列與物件)、mix.add、mix.diff.
-     - 刪除: del(陣列與物件)、mix.del;mix 回報之 del 列亦為轉型後之值.
+     - 刪除: del(陣列與物件)、mix.del;mix 回報之 del 列亦為轉型後之值.帶 `mustExist` 之 del 與 mix.del 於轉型之前取快照(R-SNAP-01 規則 4 再續),故 `Date` 等不是一般物件之列亦轉型;未帶 `mustExist` 之 del 不取快照,此等列之數字主鍵原樣交後端(2026-12-31).
      - 查詢條件: select、delAll 之 find 中 id 之值,及其 `$eq`、`$ne`、`$gt`、`$gte`、`$lt`、`$lte`、`$in`、`$nin` 之值(陣列逐一);遞迴進入文件層 `$and`、`$or` 巢狀.他欄與其餘運算子(`$regex`、`$exists` 等)不變.範圍只及系列條件白名單內之運算子(R-WL-01): 原亦轉型之 `$all`、`$not`(遞迴 id 條件內)與 `$nor`(遞迴巢狀)在白名單外,由後端 reject,2026-10-19 起不轉型(死碼已移除).
   3. NaN、±Infinity 不是有限數字,不轉型: 寫入時為「給了而無效」,整批拒絕(R-ID-01 規則 5,2026-11-20 第 568 項;原視為未提供而補值);刪除與查詢條件原樣.
   4. 轉型寫於複本,不改呼叫端之物件與條件.

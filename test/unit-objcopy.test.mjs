@@ -9,7 +9,7 @@ import { cpuMs } from './tools/cpuBound.mjs'
 
 
 //R-OBJ-01 使用端物件之迭代與複製(L01-L04、P01-P03)、R-INPUT-01 規則3 之 select 與 delAll(D01-D03)
-//替身ORM記錄ORM收到之實參(spy); 規格之來源: CLAUDE_rulebook.md 之 R-OBJ-01、R-INPUT-01, 及 dspec「w-orm系列條件語法支援盤點.md」一之一
+//替身ORM記錄ORM收到之實參(spy); 規格之來源: sgud/rule/rulebook_obj.md 之 R-OBJ-01、sgud/rule/rulebook_error-input.md 之 R-INPUT-01, 及 dspec「w-orm系列條件語法支援盤點.md」一之一
 let stub = createStub()
 let { WOrmStub, calls } = stub
 

@@ -12,9 +12,12 @@
 
 | 類 | 檔 | 內容(規則編號) |
 |---|---|---|
-| 錯誤、訊息與輸入形狀 | `rulebook_error-input.md` | R-ERR-01、R-MSG-01、R-PERITEM-01、R-ORM-RESULT-01(ORM 回傳失敗之全站點盤點,2026-10-23 orm-run05 新增)、R-INPUT-01、R-MIX-01 |
+| 錯誤、訊息與輸入形狀 | `rulebook_error-input.md` | R-ERR-01、R-MSG-01、R-INPUT-01、R-MIX-01 |
+| ORM 寫入類函數回傳之判讀與逐筆失敗 | `rulebook_ormresult.md` | R-PERITEM-01、R-ORM-RESULT-01(ORM 回傳失敗之全站點盤點,2026-10-23 orm-run05 新增) |
 | 主鍵、條件(find)與 XSS | `rulebook_id-find.md` | R-ID-01、R-ID-02、R-WL-01、R-XSS-01 |
-| 使用端物件之迭代與複製 | `rulebook_obj.md` | R-OBJ-01 |
+| 使用端物件之迭代與複製 | `rulebook_obj.md` | R-OBJ-01(狀態、單一擁有者、規則 1～5、依據與已知限制) |
+| 使用端物件: find 之複本須與原物件等價(同一分類器、嚴格檢查、純物件判準、拒收之診斷輸出、品牌網之字元預算)、寫入列與批次容器之檢查之值即使用之值 | `rulebook_obj_check.md` | R-OBJ-01 規則 6、規則 7 |
+| 使用端物件: 盤點指令、站點全集與判準(規則 1～7)、測試 | `rulebook_obj_sites.md` | R-OBJ-01 之盤點指令、站點全集與判準、測試 |
 | 擴充函數、授權、實例、備份還原、相容與輸入快照 | `rulebook_runtime.md` | R-HOOK-01、R-AUTH-01、R-INST-01、R-DB-01、R-CLOSE-01、R-COMPAT-01、R-SNAP-01(檢查之值即使用之值: 等候之前取快照、各值只讀一次;2026-12-28 so1727 新增)、R-ORMOPT-01(`opt.ormOpt` 轉傳後端之其他選項;2026-12-29 so1838 新增) |
 | 破壞性變更紀錄、其他已知限制與 delAll 使用須知 | `rulebook_changes.md` | 破壞性變更紀錄、其他已知限制、〔delAll 使用須知(使用者裁示)〕 |
 | 診斷輸出(console)與對外錯誤值之遮罩(2026-10-28 orm-run01 新增;2026-10-29 mig-servorm 遷移至 wsemi 共用模組) | `rulebook_diag.md` | R-DIAG-01:**依主控 dspec〈診斷輸出與遮罩〉與 wsemi 帳本 R-DIAG-01**(遮罩、拷貝、摘要、出口由 wsemi `getDiag` 系列實作,本套件不另寫);本套件只宣告秘密來源、代碼集合、`safeKeys` 與站點(`src/getDiagBrief.mjs`);站點(2026-12-29 重取)205 站: 診斷出口 78、reject 44、throw 83,另 diag.err 12 處、diag.mask 0;測試 `unit-diaglog-wire`(語料 wire 案)、`unit-diaglog`(P01-P52 接線)、`unit-diaglog-tools`、`api-diaglog`;**R-DIAG-02(2026-10-30 a-servorm)**:不匯入 wsemi 底線內部檔、公開 `SAFE_KEYS`(`src/safeKeys.mjs`,下游 `genDiagFunLog(write, { safeKeys })` 之單一來源)、刪 `getUrlSecrets`;測試 `unit-diagsafe` |

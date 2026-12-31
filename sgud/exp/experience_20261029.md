@@ -92,7 +92,7 @@
 
 ## orm-run03: insert 與 mix 之 add 增判聚合結果 `ok:0`(2026-10-23)
 
-規則見 `rulebook_error-input.md` R-PERITEM-01 規則 4.以下只記往後會再用到的經驗.
+規則見 `rulebook_ormresult.md` R-PERITEM-01 規則 4.以下只記往後會再用到的經驗.
 
 - **本套件裝不到 w-orm-lmdb**: 套件 devDependencies 只有 w-orm-lowdb,建議書附之重現腳本(用 `new WOrm(opt)` 包 lmdb)不能原樣跑.改以 `WOrm(...args)` 包 lowdb(w-orm-* 匯出之 `WOrm` 是工廠函數、被 WServOrm 以 `WOrm(...)` 不帶 new 呼叫;包裝時對回傳物件的 `insert`/`save`/`del` 直接換成注入版即可),同一組注入腳本(`tmp/orm-run03/repro.mjs`)一次實測 insert、save、del、mix 之 add/del/diff 六路,修前 insert 與 mix-add 兩路 RESOLVED、其餘四路 REJECTED,修後只有那兩路翻轉.
 - **用「恆 false 的判定函數」同時做修前紅與變異**: 把 `isInsertFail` 的回傳改成 `false && …` 即等同修前行為(新測試 5 紅 3 綠: 3 綠為邊界/對照案),不必另做 HEAD 副本;再依呼叫站各停用一個(單獨 insert 站 → U19b、U19d、F01 紅;mix 站 → U17b、F02 紅)與把 `ok === 0` 放寬為 `!ok`(→ U17c、U19c 紅),確認兩個呼叫站與判準各有測試把關.
@@ -101,7 +101,7 @@
 
 ## orm-run04: insert 失敗判準擴及陣列形,並套用於 recover(2026-10-23)
 
-規則見 `rulebook_error-input.md` R-PERITEM-01 規則 4、`rulebook_runtime.md` R-DB-01 規則 3.以下只記往後會再用到的經驗.
+規則見 `rulebook_ormresult.md` R-PERITEM-01 規則 4、`rulebook_runtime.md` R-DB-01 規則 3.以下只記往後會再用到的經驗.
 
 - **同一判準的多個入口要抽成單一謂詞**: run03 把判準寫成 getMapOrm.mjs 的區域函數,run04 要讓 recover 共用時才抽成 `src/isInsertFail.mjs`.備份還原檔不該反向 import 重量級的 getMapOrm,新增小模組最乾淨;往後凡要在 procOrm 與工具路徑(backup/recover/genTestData)共用的判讀,直接放獨立 `src/` 小模組.
 - **改既有測試的預期要明標**: run03 的 U17c、U19c 曾鎖「陣列含 ok 為 0 仍 resolve」,run04 依主控裁示翻轉,測試改為「陣列逐筆皆無 ok 為 0」並在帳本測試行註明,不是放寬測試而是規格改變.
@@ -110,7 +110,7 @@
 
 ## orm-run05: 全站點盤點 ORM 回傳之失敗檢查(2026-10-23)
 
-規則見 `rulebook_error-input.md` R-ORM-RESULT-01(含 19 站表).以下只記往後會再用到的經驗.
+規則見 `rulebook_ormresult.md` R-ORM-RESULT-01(含 19 站表).以下只記往後會再用到的經驗.
 
 - **「補一處」在 run03、run04 各追出下一處,根因是沒有站點全集**: 先盤點再補才收斂.盤點用「`.方法(` 正則 + 逐行去註解」,並以測試鎖定(`test/unit-ormsites.test.mjs` O01 比對各檔各方法之呼叫次數,O02 禁括號記法,O03 限一處建構),之後新增 ORM 呼叫就會失敗而被迫歸類.計次比行號穩,行號會因無關修改位移.
 - **「可表達失敗」要回契約查,不能憑印象**: run04 我寫「createStorage 回傳未檢查」是看到呼叫後沒接檢查就下結論;回查 w-orm-mdb、w-orm-reladb 的 JSDoc 與程式,它回狀態字串(`'created'`、`'existed'`),失敗一律 reject(reladb 以 `si.err` reject),沒有 `ok` 可檢,故不適用.判準線: 契約回傳含 `ok` 的寫入類(insert、save、del、delAll)才檢;`select` 回數據列,列內欄位可能就叫 `ok`,套用謂詞會把正常資料誤判為失敗,這一條要寫進規則,否則下一個人會「順手」補上.

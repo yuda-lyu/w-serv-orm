@@ -57,6 +57,27 @@ function mkWide() {
     })
 }
 
+//defTag, 於o定義型別標籤(Symbol.toStringTag)之存取器, 每執行一次即計於c.n; v為函數者以其結果為值(可拋錯)
+function defTag(o, c, v) {
+    return Object.defineProperty(o, Symbol.toStringTag, {
+        configurable: true,
+        get: () => {
+            c.n++
+            return typeof v === 'function' ? v() : v
+        },
+    })
+}
+
+//TAGS, 標籤存取器之各種結果
+let TAGS = {
+    text: 'T',
+    object: 'Object',
+    none: undefined,
+    toss: () => {
+        throw new Error('tag')
+    },
+}
+
 let CG = { table: 'a', pk: 'id', fields: ['name'], orderKey: 'order' }
 
 
@@ -306,6 +327,110 @@ describe('R-SNAP-01 檢查之值即使用之值', function() {
             assert.deepEqual(o.dels(), [])
         })
 
+        it('SN22 刪除列之標籤以存取器提供(自有、原型上、經Proxy包裝)者, 不執行該存取器: 帶mustExist者交ORM之複本只含主鍵, 未帶者為原物件(其單一列除外: 刪除之後核對結果時會讀取, 不影響刪除與回傳)', async function() {
+            let places = {
+                own: (c, v, id) => defTag({ id, note: 'x' }, c, v),
+                proto: (c, v, id) => Object.assign(Object.create(defTag({}, c, v)), { id, note: 'x' }),
+                proxy: (c, v, id) => new Proxy(defTag({ id, note: 'x' }, c, v), {}),
+            }
+            for (let [p, mk] of Object.entries(places)) {
+                for (let [t, v] of Object.entries(TAGS)) {
+                    for (let id of ['k1', 7]) {
+                        for (let one of [false, true]) {
+                            let name = [p, t, id, one].join()
+                            let c = { n: 0 }
+                            let row = mk(c, v, id)
+                            let a = mkStub('STRING', { select: () => [{ id: 'k1' }, { id: '7' }] })
+                            await a.so.procOrm('u1', 'a', 'del', one ? row : [row], { mustExist: true })
+                            assert.equal(c.n, 0, name)
+                            assert.deepEqual(a.dels(), [one ? { id: String(id) } : [{ id: String(id) }]], name)
+
+                            let b = mkStub('STRING')
+                            await b.so.procOrm('u1', 'a', 'del', one ? row : [row])
+                            if (!one) { //單一列之標籤由w-data-collector之getItemsFail於刪除之後讀取, 不屬R-SNAP-01
+                                assert.equal(c.n, 0, name)
+                            }
+                            assert.ok((one ? b.dels()[0] : b.dels()[0][0]) === row, name)
+                        }
+                    }
+                }
+            }
+        })
+
+        it('SN23 刪除列之標籤為資料屬性或沒有標籤者之複本: 標籤稱他種類者只含主鍵, 稱Object、不是字串與沒有標籤者(類別實例、Proxy包裝、原型鏈很長者)含全部自有屬性', async function() {
+            class Row {
+                constructor() {
+                    Object.assign(this, { id: 'k1', note: 'x' })
+                }
+            }
+            let tag = (v) => ({ id: 'k1', note: 'x', [Symbol.toStringTag]: v })
+            let long = null
+            for (let k = 0; k < 200; k++) {
+                long = Object.create(long)
+            }
+            //nested, 每次取原型皆得另一個Proxy: 走訪須有上限
+            let nested = () => new Proxy({ id: 'k1', note: 'x' }, { getPrototypeOf: nested })
+            //proxies, 原型鏈上恰有n個Proxy之列: 上限為64個, 逾者不算一般物件
+            let proxies = (n) => {
+                let p = Object.prototype
+                for (let k = 0; k < n; k++) {
+                    p = new Proxy(Object.create(p), {})
+                }
+                return Object.assign(Object.create(p), { id: 'k1', note: 'x' })
+            }
+            let cases = {
+                other: [tag('T'), false],
+                object: [tag('Object'), true],
+                number: [tag(5), true],
+                protoOther: [Object.assign(Object.create({ [Symbol.toStringTag]: 'T' }), { id: 'k1', note: 'x' }), false],
+                protoFirst: [Object.assign(Object.create(Object.create({ [Symbol.toStringTag]: 'T' }, { [Symbol.toStringTag]: { value: 'Object' } })), { id: 'k1', note: 'x' }), true],
+                row: [new Row(), true],
+                proxy: [new Proxy({ id: 'k1', note: 'x' }, {}), true],
+                protoProxy: [Object.assign(Object.create(new Proxy({}, {})), { id: 'k1', note: 'x' }), true],
+                long: [Object.assign(Object.create(long), { id: 'k1', note: 'x' }), true],
+                nested: [nested(), false],
+                proxies64: [proxies(64), true],
+                proxies65: [proxies(65), false],
+            }
+            for (let [k, [row, all]] of Object.entries(cases)) {
+                let { so, dels } = mkStub('STRING', { select: () => [{ id: 'k1' }] })
+                await so.procOrm('u1', 'a', 'del', [row], { mustExist: true })
+                let r = dels()[0][0]
+                assert.ok(r !== row, k)
+                assert.deepEqual([r.id, r.note], ['k1', all ? 'x' : undefined], k)
+                if (all) {
+                    assert.ok(Object.getPrototypeOf(r) === Object.getPrototypeOf(row), k)
+                    assert.deepEqual(Reflect.ownKeys(r), Reflect.ownKeys(row), k)
+                }
+                else {
+                    assert.deepEqual(Reflect.ownKeys(r), ['id'], k)
+                }
+            }
+        })
+
+        it('SN24 不是一般物件之列而主鍵為有限數字: mix之del與帶mustExist之del交給ORM者相同, 字串型主鍵欄為其字串形式, 整數型主鍵欄為原值; 存在檢查用同一值', async function() {
+            //R-ID-02 規則2: del與mix.del之有限數字主鍵以字串形式處置
+            let kinds = { date: () => new Date(0), error: () => new Error('e'), regexp: () => /x/, plain: () => ({ note: 'x' }), arr: () => ['z'] }
+            for (let type of ['STRING', 'INTEGER']) {
+                for (let [k, f] of Object.entries(kinds)) {
+                    let got = []
+                    for (let mode of ['mix', 'del']) {
+                        let row = Object.assign(f(), { id: 7 })
+                        let { so, stub, dels } = mkStub(type, { select: () => [{ id: type === 'STRING' && k !== 'arr' ? '7' : 7 }] })
+                        await so.procOrm('u1', 'a', mode, mode === 'mix' ? { del: [row] } : [row], mode === 'mix' ? undefined : { mustExist: true })
+                        let r = dels()[0][0]
+                        got.push(r)
+                        assert.equal(r.id, type === 'STRING' && k !== 'arr' ? '7' : 7, `${type} ${k} ${mode}`)
+                        assert.equal(row.id, 7)
+                        if (mode === 'del') {
+                            assert.deepEqual(stub.calls.filter((v) => v.fn === 'select').map((v) => v.data), [{ id: { $in: [r.id] } }], `${type} ${k}`)
+                        }
+                    }
+                    assert.deepEqual(got[0], got[1], `${type} ${k}`)
+                }
+            }
+        })
+
     })
 
 
@@ -421,6 +546,7 @@ describe('R-SNAP-01 檢查之值即使用之值', function() {
         })
 
         it('SN19 contract各鍵只讀一次: 檢查與比對用同一份, 每次讀取之值不同者以第一次為準', async function() {
+            //本案只驗有效之鍵之讀取次數; 拒收者不執行存取器由SN20、SN25驗
             //mkCt, 各鍵皆為存取器, 第一次之後給bad之值
             let mkCt = (good, bad, n) => {
                 let c = {}
@@ -514,7 +640,60 @@ describe('R-SNAP-01 檢查之值即使用之值', function() {
             }
         })
 
+        it('SN25 contract之標籤以存取器提供者, 拒收之前不執行該存取器: 自有者為未知鍵, 原型上者不是一般物件; 標籤為資料屬性者之收拒不變', async function() {
+            let notObj = 'invalid contract: need an object'
+            let badKey = 'invalid contract: unsupported key'
+            let mkNull = () => Object.create(null)
+            let { so } = mkMem([])
+            let run = (contract, baseline) => so.guardWrite({ tables: ['a'], read: async () => [], baseline, contract, write: async () => 'written' })
+            for (let [t, v] of Object.entries(TAGS)) {
+                for (let baseline of [[], undefined]) {
+                    let places = {
+                        own: [(c) => defTag({ ...CG }, c, v), badKey],
+                        ownHasProto: [(c) => defTag(Object.assign(Object.create(mkNull()), CG), c, v), badKey],
+                        ownNull: [(c) => defTag(Object.assign(mkNull(), CG), c, v), badKey],
+                        ownProxy: [(c) => new Proxy(defTag({ ...CG }, c, v), {}), badKey],
+                        proto: [(c) => Object.assign(Object.create(defTag(mkNull(), c, v)), CG), notObj],
+                        protoClass: [(c) => Object.assign(Object.create(defTag({}, c, v)), CG), notObj],
+                        ownClass: [(c) => defTag(Object.assign(Object.create({}), CG), c, v), notObj],
+                        ownArr: [(c) => defTag(Object.assign([], CG), c, v), notObj],
+                        fun: [(c) => defTag(Object.assign(() => {}, CG), c, v), notObj],
+                    }
+                    for (let [p, [mk, msg]] of Object.entries(places)) {
+                        let c = { n: 0 }
+                        let e = await getReject(run(mk(c), baseline))
+                        assert.equal(e.message, msg, [t, p].join())
+                        assert.equal(c.n, 0, [t, p].join())
+                    }
+                }
+            }
+
+            //標籤為資料屬性, 或沒有標籤
+            let tag = (o, v) => Object.defineProperty(o, Symbol.toStringTag, { value: v })
+            let args = (function() {
+                return arguments
+            })()
+            let cases = [
+                [tag({ ...CG }, 'T'), notObj],
+                [tag({ ...CG }, 'Object'), badKey],
+                [tag({ ...CG }, 5), badKey],
+                [Object.assign(Object.create(tag(mkNull(), 'T')), CG), notObj],
+                [Object.assign(args, CG), notObj],
+                [Object.assign(Object.create(tag(mkNull(), 'Object')), CG), null],
+                [Object.assign(Object.create(mkNull()), CG), null],
+                [new Proxy({ ...CG }, {}), null],
+            ]
+            for (let [k, [contract, msg]] of cases.entries()) {
+                if (msg === null) {
+                    assert.equal(await run(contract, []), 'written', String(k))
+                    continue
+                }
+                assert.equal((await getReject(run(contract, []))).message, msg, String(k))
+            }
+        })
+
         it('SN21 使用端之scope收到之this為contract之快照: 不是原物件, 各鍵與屬性特性同所給之一般物件', async function() {
+            //本案只驗有效之契約; 拒收者不執行存取器由SN20、SN25驗
             let self = null
             let contract = {
                 ...CG,
