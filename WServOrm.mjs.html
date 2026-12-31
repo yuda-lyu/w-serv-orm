@@ -114,14 +114,38 @@ function snapBaseline(baseline) {
 }
 
 
+function isAccTag(o) {
+    //o自有之型別標籤(Symbol.toStringTag)是否為存取器, 以屬性描述子判斷而不執行
+    let d = Object.getOwnPropertyDescriptor(o, Symbol.toStringTag)
+    return d !== undefined &amp;&amp; !Object.prototype.hasOwnProperty.call(d, 'value')
+}
+
+
+function isContractObj(v) {
+    //契約是否為一般物件: 收拒同checkContract之判定, 而不執行使用端之標籤存取器(R-SNAP-01 規則4b)
+    //類別實例與原型之標籤為存取器者不算; 自有之標籤為存取器者算, 因標籤不是契約之鍵, 由checkContract依鍵名拒收
+    //其餘之標籤為資料屬性或沒有, 讀取時不執行使用端程式, 用以分辨原型被改過之Date、陣列與arguments等
+    if (typeof v !== 'object' || v === null) {
+        return false
+    }
+    let p = Object.getPrototypeOf(v)
+    if (p !== null &amp;&amp; (Object.getPrototypeOf(p) !== null || isAccTag(p))) {
+        return false
+    }
+    return isAccTag(v) || Object.prototype.toString.call(v) === '[object Object]'
+}
+
+
 function readContract(contract) {
     //寫入契約之檢查與快照, 使檢查與比對用同一份: 每鍵只讀一次(於checkContract取用時, 與呼叫同一輪), 欄位名陣列亦為新陣列
-    //沿用原型並保留全部自有鍵(含Symbol鍵與不可列舉者), 使類別實例與未知鍵仍被checkContract拒收, 且拒收者不執行其存取器; 不是物件者以null交之, 由其以同一訊息拒收
+    //沿用原型並保留全部自有鍵(含Symbol鍵與不可列舉者), 使未知鍵仍被checkContract拒收, 且拒收者不執行其存取器; 不是一般物件者以null交之, 由其以同一訊息拒收
     let r = null
-    if (Object.prototype.toString.call(contract) === '[object Object]') {
+    if (isContractObj(contract)) {
         r = Object.create(Object.getPrototypeOf(contract))
         for (let k of Reflect.ownKeys(contract)) {
-            Object.defineProperty(r, k, { get: once(() => snapArr(contract[k])), enumerable: true, configurable: true })
+            //checkContract先讀標籤才列鍵名: 標籤只留鍵名而不給值, 使其依鍵名拒收
+            let get = k === Symbol.toStringTag ? () => undefined : once(() => snapArr(contract[k]))
+            Object.defineProperty(r, k, { get, enumerable: true, configurable: true })
         }
     }
     checkContract(r)
@@ -210,7 +234,7 @@ function mkErrBaseline(c) {
  * 讀取類select之回傳為數據列(列內欄位可能名為ok)，失敗只以reject表達，不檢查ok；備份(backup)則要求各表之select resolve陣列，否則reject。
  * mix之各步驟遇單筆失敗不中斷後續步驟，待全部步驟完成後一併reject；遇整批性錯誤則立即reject，後續步驟不執行，訊息併入先前步驟已累積之逐筆失敗(依步驟之序以'; '相接)，如'failed to delete data: data[1]; failed to update data'。mix於resolve時回傳各步驟所處理之列之id(依add、del、diff之序串接，del之列不分是否命中)。
  *
- * insert、save與mix之新增、修改，數據未帶主鍵(id為undefined、null、空字串，或無id鍵)者，若資料表之主鍵欄為id且為字串型(或型別未知；型別如STRING(36)者以括號前之字判定)，由本套件產生主鍵(同各ORM之genIDSeq)並於resolve時回傳；單一空物件(不在陣列內)為沒有數據，不補主鍵亦不加稽核欄位而不寫入，resolve { id: undefined }；陣列內之空物件列(含只有一列者)為一列沒有主鍵之資料，照常補主鍵與稽核欄位而寫入並回傳主鍵。主鍵給了而無效者(非空字串、非有限數字，且非上述未帶者：布林、物件、陣列、NaN、±Infinity、BigInt、Symbol、Date、函數，及new String、new Number等包裝物件)不補值，於任何寫入之前整批reject且不寫入任何一筆(含同批之有效列與未帶列)，訊息列其位置而不回顯主鍵，如'failed to insert data, invalid id: data[1]'(save為'failed to save data, invalid id: …'，mix之新增為'failed to insert data, invalid id: …'、修改為'failed to update data, invalid id: …'，同時有誤者以'; '串接；2026-11-20起，原視為未提供而補新主鍵寫入，與各w-orm-*「主鍵給了而非字串即拒絕、不得靜默換成新主鍵」一致)；del與mix之刪除不檢查(交ORM逐筆處置)，主鍵欄為整數型等(本套件不補值)之資料表亦不檢查。
+ * insert、save與mix之新增、修改，數據未帶主鍵(id為undefined、null、空字串，或無id鍵)者，若資料表之主鍵欄為id且為字串型(或型別未知；型別如STRING(36)者以括號前之字判定)，由本套件產生主鍵(同各ORM之genIDSeq)並於resolve時回傳；單一空物件(不在陣列內)為沒有數據，不補主鍵亦不加稽核欄位而不寫入，resolve { id: undefined }；陣列內之空物件列(含只有一列者)為一列沒有主鍵之資料，照常加上稽核欄位而寫入，並於主鍵欄為字串型(或型別未知)之資料表補主鍵並回傳，其餘資料表(如整數型主鍵、無id欄)不補主鍵，回傳之id為undefined。主鍵給了而無效者(非空字串、非有限數字，且非上述未帶者：布林、物件、陣列、NaN、±Infinity、BigInt、Symbol、Date、函數，及new String、new Number等包裝物件)不補值，於任何寫入之前整批reject且不寫入任何一筆(含同批之有效列與未帶列)，訊息列其位置而不回顯主鍵，如'failed to insert data, invalid id: data[1]'(save為'failed to save data, invalid id: …'，mix之新增為'failed to insert data, invalid id: …'、修改為'failed to update data, invalid id: …'，同時有誤者以'; '串接；2026-11-20起，原視為未提供而補新主鍵寫入，與各w-orm-*「主鍵給了而非字串即拒絕、不得靜默換成新主鍵」一致)；del與mix之刪除不檢查(交ORM逐筆處置)，主鍵欄為整數型等(本套件不補值)之資料表亦不檢查。
  * 主鍵欄為字串型(或型別未知)之資料表，主鍵為有限數字者一律以其字串形式處置(如123視為'123')：寫入、resolve回傳、del與mix之刪除，以及select、delAll條件中主鍵之比較($eq、$ne、$gt、$gte、$lt、$lte、$in、$nin，含$and、$or之內)皆同，故以數字或其字串形式寫入、查詢與刪除者為同一筆，範圍比較依字串之字典序；主鍵欄為整數型者不轉型。轉型只作用於procOrm，經woItems直接操作者不轉型。舊版w-orm-mongodb(2025-04-29以前)保留之數字主鍵資料，以數字查詢將查不到。
  * reject時不回傳補出之主鍵，故重送未帶主鍵之數據會再產生新主鍵而重複寫入，需冪等重送者請自帶主鍵(非空字串或有限數字)；save帶主鍵者重送以主鍵覆寫，del重送時已刪除者為主鍵未命中。
  * 回傳之id為本套件依輸入(含補值與轉型)所得之主鍵，非ORM之寫入結果；ORM之比對規則較寬者(如w-orm-mdb之Jet不分大小寫、忽略尾端空白)，insert略過或save命中之對象可能與回傳之id不同。lmdb、lowdb、level、mongodb等主鍵固定為字串id之ORM，其資料表之id須為字串型pk或不標型別；本套件以id為主鍵，主鍵欄非id之ORM(如w-orm-postgresql預設為time)之回傳id不具主鍵意義。
@@ -333,7 +357,17 @@ function WServOrm(ds, WOrm, url, db, opt = {}) {
     //optProc, 交給getProc之選項: 由rd之快照組成之新物件, 不含已移除之三鍵(上方已檢查), 使opt之各鍵只讀一次, 且建立ORM之後不再讀取opt而不會因其值改變而拋錯(R-SNAP-01)
     let optProc = {}
     for (let k of ['checkTimeoutMs', 'debug', 'funLog']) {
-        optProc[k] = rd.status(k) === 'unreadable' ? NaN : rd.read(k) //讀取拋錯者以三鍵皆不接受之值代之, 使getProc照舊取預設並提示
+        if (rd.status(k) === 'unreadable') {
+            //讀取拋錯者亦以讀取即拋錯之屬性交出(不再讀取opt), 使getProc取預設, 且提示之原因同為讀取拋錯而不是值無效
+            Object.defineProperty(optProc, k, {
+                get: () => {
+                    throw new Error('unreadable option')
+                },
+                enumerable: true,
+            })
+            continue
+        }
+        optProc[k] = rd.read(k)
     }
 
     //lockWaitMs, 等候表鎖之上限毫秒
@@ -483,7 +517,7 @@ export default WServOrm
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 29 2026 14:51:55 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 09:34:26 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
